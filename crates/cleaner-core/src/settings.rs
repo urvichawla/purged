@@ -218,6 +218,21 @@ mod tests {
 
     #[test]
     fn round_trips_and_ignores_junk() {
+        let (projects, backup, inside, outside) = if cfg!(windows) {
+            (
+                r"C:\Users\me\Projects",
+                r"D:\Backup",
+                r"C:\Users\me\Projects\app\big.mov",
+                r"C:\Users\me\Projectsx\a",
+            )
+        } else {
+            (
+                "/Users/me/Projects",
+                "/Volumes/Backup",
+                "/Users/me/Projects/app/big.mov",
+                "/Users/me/Projectsx/a",
+            )
+        };
         let s = Settings {
             appearance: Appearance::Dark,
             large_file_threshold: 500_000_000,
@@ -227,11 +242,11 @@ mod tests {
             animations: false,
             confirm_delete: true,
             skip_recycle_bin: true,
-            excluded: vec!["/Users/me/Projects".into(), "/Volumes/Backup".into()],
+            excluded: vec![projects.into(), backup.into()],
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
-        assert!(s.is_excluded(Path::new("/Users/me/Projects/app/big.mov")));
-        assert!(!s.is_excluded(Path::new("/Users/me/Projectsx/a")));
+        assert!(s.is_excluded(Path::new(inside)));
+        assert!(!s.is_excluded(Path::new(outside)));
         let odd = Settings::parse(
             "appearance=purple\nlarge_file_threshold=7\naccent=gold\nglass=maybe\ntransparency=300\nnoise\n",
         );

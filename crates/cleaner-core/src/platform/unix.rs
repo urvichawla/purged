@@ -1,6 +1,6 @@
 use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(crate) fn device(meta: &Metadata) -> Option<u64> {
     Some(meta.dev())
@@ -12,6 +12,10 @@ pub(crate) fn allocated_size(meta: &Metadata, _path: impl FnOnce() -> PathBuf) -
 
 pub(crate) fn hard_link_id(meta: &Metadata) -> Option<(u64, u64)> {
     (meta.nlink() > 1).then(|| (meta.dev(), meta.ino()))
+}
+
+pub(crate) fn file_link_id(meta: &Metadata, _path: &Path) -> Option<(u64, u64)> {
+    hard_link_id(meta)
 }
 
 pub(crate) fn recycle_bin() -> Option<super::RecycleBin> {

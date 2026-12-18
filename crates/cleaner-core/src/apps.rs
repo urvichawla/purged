@@ -930,6 +930,7 @@ Evil.App\tEvil'; Remove-Item C:\\\tEvil_x\tC:\\y\tCN=Evil\r\n";
         fs::write(path, bytes).unwrap();
     }
 
+    #[cfg(target_os = "macos")]
     fn fake_app(dir: &Path, name: &str, id: &str) {
         let plist = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>"
@@ -976,6 +977,7 @@ HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Dri
         assert!(app.path.to_string_lossy().contains("7-Zip"));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn finds_apps_with_their_leftovers() {
         let tmp = tempfile::tempdir().unwrap();

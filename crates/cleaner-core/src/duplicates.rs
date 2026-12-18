@@ -243,7 +243,7 @@ fn collect(
         if !kind.is_file() || meta.len() < min_bytes {
             continue;
         }
-        if let Some(id) = crate::platform::hard_link_id(&meta)
+        if let Some(id) = crate::platform::file_link_id(&meta, &path)
             && !seen_links.insert(id)
         {
             continue;
