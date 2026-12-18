@@ -1,0 +1,27 @@
+[package]
+name = "cleaner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "purged"
+path = "src/main.rs"
+
+[dependencies]
+cleaner-core.workspace = true
+cleaner-ui.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+
+[build-dependencies]
+winresource = "0.1"
+
+[features]
+default = ["runtime-shaders"]
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[lints]
+workspace = true
