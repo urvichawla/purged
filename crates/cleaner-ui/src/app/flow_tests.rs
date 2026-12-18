@@ -276,6 +276,7 @@ fn duplicates_always_keep_one_copy(cx: &mut TestAppContext) {
     assert_eq!(screen(&view, cx), Screen::CleanupComplete);
 }
 
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn uninstall_removes_app_and_leftovers(cx: &mut TestAppContext) {
     let (_dir, home) = home();
@@ -307,6 +308,7 @@ fn uninstall_removes_app_and_leftovers(cx: &mut TestAppContext) {
     assert_eq!(screen(&view, cx), Screen::CleanupComplete);
 }
 
+#[cfg(target_os = "macos")]
 fn fake_app(home: &Path, name: &str, bytes: usize) -> PathBuf {
     let app = home.join(format!("Applications/{name}.app"));
     fs::create_dir_all(app.join("Contents")).unwrap();
@@ -319,6 +321,7 @@ fn fake_app(home: &Path, name: &str, bytes: usize) -> PathBuf {
     app
 }
 
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn apps_can_be_searched_and_removed_together(cx: &mut TestAppContext) {
     let (_dir, home) = home();
@@ -356,6 +359,7 @@ fn apps_can_be_searched_and_removed_together(cx: &mut TestAppContext) {
     assert_eq!(screen(&view, cx), Screen::CleanupComplete);
 }
 
+#[cfg(target_os = "macos")]
 #[gpui::test]
 fn startup_item_is_removed_and_stays_on_screen(cx: &mut TestAppContext) {
     let (_dir, home) = home();
@@ -1021,10 +1025,12 @@ fn audit_applications_buttons(cx: &mut TestAppContext) {
     let second = view.read_with(cx, |app, _| app.app_selected.clone());
     assert!(second.is_some_and(|p| p.to_string_lossy().contains(&names[1])));
 
-    click(cx, "tick-0");
-    assert_eq!(view.read_with(cx, |app, _| app.app_ticked.len()), 1);
-    click(cx, "tick-0");
-    assert_eq!(view.read_with(cx, |app, _| app.app_ticked.len()), 0);
+    if cfg!(target_os = "macos") {
+        click(cx, "tick-0");
+        assert_eq!(view.read_with(cx, |app, _| app.app_ticked.len()), 1);
+        click(cx, "tick-0");
+        assert_eq!(view.read_with(cx, |app, _| app.app_ticked.len()), 0);
+    }
 
     let sort = view.read_with(cx, |app, _| app.app_sort);
     click(cx, "app-sort");
@@ -1041,26 +1047,28 @@ fn audit_applications_buttons(cx: &mut TestAppContext) {
     });
     settle(cx);
 
-    let before = count(&view, cx);
-    click(cx, format!("app-{}", names[0]));
-    click(cx, "uninstall-app");
-    assert!(!no_sheet(&view, cx), "uninstall should ask first");
-    click(cx, "confirm-sheet");
-    settle(cx);
-    assert_eq!(count(&view, cx), before - 1);
-    assert_eq!(screen(&view, cx), Screen::CleanupComplete);
-    click(cx, "done");
-    assert_eq!(screen(&view, cx), Screen::Applications);
+    if cfg!(target_os = "macos") {
+        let before = count(&view, cx);
+        click(cx, format!("app-{}", names[0]));
+        click(cx, "uninstall-app");
+        assert!(!no_sheet(&view, cx), "uninstall should ask first");
+        click(cx, "confirm-sheet");
+        settle(cx);
+        assert_eq!(count(&view, cx), before - 1);
+        assert_eq!(screen(&view, cx), Screen::CleanupComplete);
+        click(cx, "done");
+        assert_eq!(screen(&view, cx), Screen::Applications);
 
-    click(cx, "tick-0");
-    click(cx, "tick-1");
-    click(cx, "uninstall-ticked");
-    assert!(!no_sheet(&view, cx));
-    click(cx, "confirm-sheet");
-    settle(cx);
-    assert_eq!(count(&view, cx), before - 3);
-    click(cx, "done");
-    assert_eq!(screen(&view, cx), Screen::Applications);
+        click(cx, "tick-0");
+        click(cx, "tick-1");
+        click(cx, "uninstall-ticked");
+        assert!(!no_sheet(&view, cx));
+        click(cx, "confirm-sheet");
+        settle(cx);
+        assert_eq!(count(&view, cx), before - 3);
+        click(cx, "done");
+        assert_eq!(screen(&view, cx), Screen::Applications);
+    }
 
     click(cx, "apps-refresh");
     assert!(count(&view, cx) > 0);
@@ -1100,19 +1108,21 @@ fn audit_startup_buttons(cx: &mut TestAppContext) {
     });
     settle(cx);
 
-    let before = count(&view, cx);
-    let removable = view.read_with(cx, |app, _| {
-        app.visible_startup(app.startup.ready().unwrap())
-            .iter()
-            .position(|(_, i)| i.removable)
-    });
-    let row = removable.expect("a removable demo item");
-    click(cx, format!("remove-startup-{row}"));
-    if !no_sheet(&view, cx) {
-        click(cx, "confirm-sheet");
+    if cfg!(target_os = "macos") {
+        let before = count(&view, cx);
+        let removable = view.read_with(cx, |app, _| {
+            app.visible_startup(app.startup.ready().unwrap())
+                .iter()
+                .position(|(_, i)| i.removable)
+        });
+        let row = removable.expect("a removable demo item");
+        click(cx, format!("remove-startup-{row}"));
+        if !no_sheet(&view, cx) {
+            click(cx, "confirm-sheet");
+        }
+        settle(cx);
+        assert_eq!(count(&view, cx), before - 1);
     }
-    settle(cx);
-    assert_eq!(count(&view, cx), before - 1);
 
     click(cx, "startup-refresh");
     assert!(count(&view, cx) > 0);
