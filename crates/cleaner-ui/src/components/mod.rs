@@ -11,5 +11,5 @@ pub use controls::{checkbox, slider, spinner, switch};
 pub use glass::{glass, letter_badge};
 pub use globe::globe;
 pub use icon::{Icon, icon};
-pub use ring::{RingStyle, ring};
+pub use ring::{RingStyle, donut, ring};
 pub use tooltip::tip;

@@ -12,6 +12,7 @@ pub enum Icon {
     Clock,
     Close,
     Copy,
+    Download,
     Drive,
     Ellipsis,
     Eye,
@@ -46,7 +47,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::Apps,
         Self::ArrowRight,
         Self::Check,
@@ -54,6 +55,7 @@ impl Icon {
         Self::ChevronRight,
         Self::Clock,
         Self::Copy,
+        Self::Download,
         Self::Ellipsis,
         Self::File,
         Self::Folder,
@@ -113,6 +115,7 @@ impl Icon {
             Self::ChevronRight => "icons/chevron-right.svg",
             Self::Clock => "icons/clock.svg",
             Self::Copy => "icons/copy.svg",
+            Self::Download => "icons/download.svg",
             Self::Ellipsis => "icons/ellipsis.svg",
             Self::File => "icons/file.svg",
             Self::Folder => "icons/folder.svg",

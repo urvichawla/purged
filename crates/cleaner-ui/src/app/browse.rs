@@ -114,7 +114,7 @@ impl CleanerApp {
         self.content_scroll.set_offset(offset);
     }
 
-    fn browse_home(&self) -> Option<PathBuf> {
+    pub(crate) fn browse_home(&self) -> Option<PathBuf> {
         if self.demo {
             return Some(demo::home());
         }

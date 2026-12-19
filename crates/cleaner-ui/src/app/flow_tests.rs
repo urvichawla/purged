@@ -1036,6 +1036,30 @@ fn audit_storage_map_buttons(cx: &mut TestAppContext) {
     }
     click(cx, "browse-close");
     assert!(view.read_with(cx, |app, _| app.browser.is_none()));
+
+    click(cx, "map-legend-1");
+    assert_eq!(picked(&view, cx), cleaner_core::CategoryKind::Documents);
+    assert!(cx.debug_bounds("map-legend-6").is_some());
+    assert!(cx.debug_bounds("map-scan-again").is_some());
+
+    click(cx, "largest-folder-0");
+    assert!(view.read_with(cx, |app, _| app.browser.is_some()));
+    click(cx, "browse-close");
+
+    click(cx, "largest-view-all");
+    let home_root = view.read_with(cx, |app, _| {
+        app.browser.as_ref().and_then(|b| b.trail.last().cloned())
+    });
+    assert_eq!(home_root, Some(cleaner_core::demo::home()));
+    click(cx, "browse-close");
+
+    click(cx, "map-drive");
+    click(cx, "map-drive-1");
+    let drive_root = view.read_with(cx, |app, _| {
+        app.browser.as_ref().and_then(|b| b.trail.first().cloned())
+    });
+    let backup = view.read_with(cx, |app, _| app.drives[1].mount.clone());
+    assert_eq!(drive_root, Some(backup));
 }
 
 #[gpui::test]

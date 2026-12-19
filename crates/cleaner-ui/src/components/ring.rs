@@ -197,3 +197,85 @@ pub fn ring(size: f32, width: f32, filled: f32, style: RingStyle) -> impl IntoEl
     .size(px(size))
     .flex_none()
 }
+
+fn paint_donut(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    width: f32,
+    segments: &[(f32, Hsla)],
+    track: Hsla,
+) {
+    let center = bounds.center();
+    let outer = f32::from(bounds.size.width.min(bounds.size.height)) / 2.0;
+    let radius = outer - width / 2.0 - 10.0;
+    stroke_with(
+        window,
+        center,
+        radius,
+        width,
+        0.0,
+        TAU,
+        track,
+        LineCap::Butt,
+    );
+    let shown: Vec<(f32, Hsla)> = segments
+        .iter()
+        .filter(|(share, _)| *share > 0.0)
+        .map(|(share, color)| (share.clamp(0.0, 1.0) * TAU, *color))
+        .collect();
+    let total: f32 = shown.iter().map(|(sweep, _)| sweep).sum();
+    let scale = if total > TAU { TAU / total } else { 1.0 };
+    let gap = if shown.len() > 1 { 0.035 } else { 0.0 };
+    let mut at = -FRAC_PI_2;
+    for &(sweep, color) in &shown {
+        let sweep = sweep * scale;
+        for (extra, alpha) in [(14.0, 0.05), (7.0, 0.1)] {
+            stroke_with(
+                window,
+                center,
+                radius,
+                width + extra,
+                at,
+                sweep + 0.01,
+                color.opacity(alpha),
+                LineCap::Butt,
+            );
+        }
+        at += sweep;
+    }
+    let mut at = -FRAC_PI_2;
+    for (sweep, color) in shown {
+        let sweep = sweep * scale;
+        let drawn = (sweep - gap).max(0.004);
+        stroke_with(
+            window,
+            center,
+            radius,
+            width,
+            at,
+            drawn,
+            color,
+            LineCap::Butt,
+        );
+        stroke_with(
+            window,
+            center,
+            radius + width * 0.28,
+            width * 0.2,
+            at,
+            drawn,
+            hsla(0.0, 0.0, 1.0, 0.2),
+            LineCap::Butt,
+        );
+        at += sweep;
+    }
+}
+
+pub fn donut(size: f32, width: f32, segments: Vec<(f32, Hsla)>, track: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| paint_donut(window, bounds, width, &segments, track),
+    )
+    .size(px(size))
+    .flex_none()
+}
