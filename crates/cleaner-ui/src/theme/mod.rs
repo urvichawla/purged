@@ -21,13 +21,6 @@ impl Mode {
             _ => Self::Light,
         }
     }
-
-    pub fn toggled(self) -> Self {
-        match self {
-            Self::Light => Self::Dark,
-            Self::Dark => Self::Light,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

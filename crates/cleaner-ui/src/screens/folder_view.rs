@@ -5,8 +5,8 @@ use cleaner_core::duplicates::FileType;
 use cleaner_core::units::{format_bytes, format_count};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px, relative,
+    AnyElement, Context, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, StatefulInteractiveElement, Styled, div, px, relative,
 };
 
 use super::chip;
@@ -219,6 +219,8 @@ impl CleanerApp {
                     .enumerate()
                     .map(|(i, entry)| {
                         let path: PathBuf = entry.path.clone();
+                        let menu_path = path.clone();
+                        let bytes = entry.bytes;
                         let is_dir = entry.is_dir;
                         let tag = if entry.protected {
                             Some("System")
@@ -239,6 +241,18 @@ impl CleanerApp {
                             .rounded(m.radius_control)
                             .cursor_pointer()
                             .hover(move |s| s.bg(p.control))
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                    this.open_item_menu(
+                                        menu_path.clone(),
+                                        bytes,
+                                        is_dir,
+                                        event.position,
+                                        cx,
+                                    )
+                                }),
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if is_dir {
                                     this.browse(path.clone(), cx);

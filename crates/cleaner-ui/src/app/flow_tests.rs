@@ -606,6 +606,121 @@ fn storage_map_opens_folders_and_walks_back(cx: &mut TestAppContext) {
     assert_eq!(names(&view, cx).0, Some(work));
 }
 
+fn current_entries(view: &Entity<CleanerApp>, cx: &mut VisualTestContext) -> Vec<PathBuf> {
+    view.read_with(cx, |app, _| {
+        match &app.browser.as_ref().expect("browser").folder {
+            Load::Ready(folder) => folder.shown(false).map(|e| e.path.clone()).collect(),
+            _ => panic!("folder not loaded"),
+        }
+    })
+}
+
+#[gpui::test]
+fn storage_map_remembers_where_you_were(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    let work = home.join("Documents/Work");
+    for i in 0..60 {
+        write(&work.join(format!("file-{i:02}.bin")), 1_000 + i * 10, 1);
+    }
+    write(&work.join("Old/draft.txt"), 500, 2);
+    let (view, cx) = open(cx, &home, Screen::StorageMap);
+    cx.simulate_resize(gpui::size(gpui::px(1240.0), gpui::px(700.0)));
+
+    view.update(cx, |app, cx| app.browse(work.clone(), cx));
+    settle(cx);
+    let reach = view.read_with(cx, |app, _| app.content_scroll.max_offset().y);
+    assert!(reach > gpui::px(600.0), "folder can't scroll: {reach:?}");
+    let spot = gpui::point(gpui::px(0.0), gpui::px(-600.0));
+    view.update(cx, |app, cx| {
+        app.content_scroll.set_offset(spot);
+        app.browse(work.join("Old"), cx);
+    });
+    settle(cx);
+    let inside = view.read_with(cx, |app, _| app.content_scroll.offset().y);
+    assert_eq!(inside, gpui::px(0.0));
+
+    view.update(cx, |app, cx| app.browse_back(cx));
+    settle(cx);
+    let back = view.read_with(cx, |app, _| app.content_scroll.offset());
+    assert_eq!(back, spot);
+}
+
+#[gpui::test]
+fn storage_map_items_have_a_right_click_menu(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    let work = home.join("Documents/Work");
+    write(&work.join("report.pdf"), 50_000, 1);
+    write(&work.join("notes.txt"), 9_000, 2);
+    let (view, cx) = open(cx, &home, Screen::StorageMap);
+    view.update(cx, |app, cx| app.browse(work.clone(), cx));
+    settle(cx);
+
+    let entries = current_entries(&view, cx);
+    let row = entries
+        .iter()
+        .position(|p| p.ends_with("notes.txt"))
+        .unwrap();
+    let selector: &'static str = Box::leak(format!("folder-row-{row}").into_boxed_str());
+    let bounds = cx.debug_bounds(selector).expect("row on screen");
+    cx.simulate_mouse_down(bounds.center(), gpui::MouseButton::Right, Modifiers::none());
+    settle(cx);
+    let opened = view.read_with(cx, |app, _| {
+        app.item_menu.as_ref().map(|m| (m.path.clone(), m.locked))
+    });
+    assert_eq!(opened, Some((work.join("notes.txt"), false)));
+    assert!(cx.debug_bounds("item-menu").is_some());
+
+    click(cx, "item-menu-3");
+    assert!(view.read_with(cx, |app, _| app.item_menu.is_none()));
+    assert!(view.read_with(cx, |app, _| matches!(
+        app.sheet,
+        Some(super::Sheet::Ask { .. })
+    )));
+    view.update(cx, |app, cx| app.confirm_sheet(cx));
+    settle(cx);
+
+    assert!(!work.join("notes.txt").exists());
+    assert!(work.join("report.pdf").exists());
+    assert_eq!(current_entries(&view, cx), vec![work.join("report.pdf")]);
+    assert_eq!(screen(&view, cx), Screen::StorageMap);
+    assert!(view.read_with(cx, |app, _| app.notice.is_some()));
+
+    view.update(cx, |app, cx| {
+        app.open_item_menu(home.join("Library"), 1, true, gpui::Point::default(), cx);
+    });
+    assert!(view.read_with(cx, |app, _| app.item_menu.as_ref().unwrap().locked));
+    view.update(cx, |app, cx| app.item_menu_pick(super::ItemPick::Trash, cx));
+    assert!(view.read_with(cx, |app, _| app.sheet.is_none()));
+}
+
+#[gpui::test]
+fn large_files_rescan_picks_up_new_files(cx: &mut TestAppContext) {
+    let (dir, home) = home();
+    let drive = dir.path().canonicalize().unwrap().join("Backup");
+    write(&drive.join("Films/raw.mov"), 3_000_000, 4);
+    let (view, cx) = open(cx, &home, Screen::LargeFiles);
+    view.update(cx, |app, cx| {
+        app.set_threshold(1_000_000, cx);
+        app.drives = vec![cleaner_core::Drive {
+            name: "Backup".into(),
+            mount: drive.clone(),
+            usage: app.snapshot.disk,
+            removable: true,
+            system: false,
+        }];
+        app.set_large_place(Some(0), cx);
+    });
+    settle(cx);
+    let count = |view: &Entity<CleanerApp>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |app, _| app.large_source().map_or(0, <[_]>::len))
+    };
+    assert_eq!(count(&view, cx), 1);
+
+    write(&drive.join("Films/second.mov"), 2_000_000, 5);
+    click(cx, "large-rescan");
+    assert_eq!(count(&view, cx), 2);
+}
+
 #[gpui::test]
 fn large_files_can_look_on_another_drive(cx: &mut TestAppContext) {
     let (dir, home) = home();
@@ -806,9 +921,7 @@ fn audit_overview_buttons(cx: &mut TestAppContext) {
         settle(cx);
     };
 
-    let mode = view.read_with(cx, |_, cx| cx.theme().mode);
-    click(cx, "toggle-mode");
-    assert_ne!(view.read_with(cx, |_, cx| cx.theme().mode), mode);
+    assert!(cx.debug_bounds("toggle-mode").is_none());
 
     for (sel, want) in [
         ("storage-ring", Screen::StorageMap),

@@ -25,14 +25,6 @@ impl CleanerApp {
         cx.notify();
     }
 
-    pub(crate) fn remember_mode(&mut self, cx: &mut Context<Self>) {
-        self.settings.appearance = match cx.theme().mode {
-            Mode::Light => Appearance::Light,
-            Mode::Dark => Appearance::Dark,
-        };
-        self.save_settings();
-    }
-
     pub(crate) fn set_threshold(&mut self, bytes: u64, cx: &mut Context<Self>) {
         self.settings.large_file_threshold = bytes;
         if let Some(locations) = self.locations.as_mut() {

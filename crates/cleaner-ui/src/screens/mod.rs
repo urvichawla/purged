@@ -3,6 +3,7 @@ mod cleaning;
 mod cleanup_complete;
 mod duplicates;
 mod folder_view;
+mod item_menu;
 mod large_files;
 mod maintenance;
 mod overview;

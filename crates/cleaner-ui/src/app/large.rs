@@ -101,6 +101,29 @@ impl CleanerApp {
             cx.notify();
             return;
         }
+        self.load_large_drive(mount, cx);
+    }
+
+    pub(crate) fn large_rescanning(&self) -> bool {
+        match self.large_place {
+            Some(_) => matches!(self.large_drive, Load::Loading { .. }),
+            None => self.is_scanning(),
+        }
+    }
+
+    pub(crate) fn rescan_large(&mut self, cx: &mut Context<Self>) {
+        if self.large_rescanning() || self.is_trashing() {
+            return;
+        }
+        self.large_selected.clear();
+        match self.large_drive_path() {
+            Some(mount) => self.load_large_drive(mount, cx),
+            None => self.start_scan(cx),
+        }
+        cx.notify();
+    }
+
+    fn load_large_drive(&mut self, mount: PathBuf, cx: &mut Context<Self>) {
         if self.demo {
             self.large_drive = Load::Ready((mount.clone(), demo::large_files_on(&mount)));
             cx.notify();

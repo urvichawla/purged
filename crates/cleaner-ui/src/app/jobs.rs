@@ -176,10 +176,16 @@ impl CleanerApp {
         self.refresh_reclaimable();
         if std::mem::take(&mut self.quiet_trash) {
             if report.moved > 0 && report.failed.is_empty() {
+                let startup = report.groups.iter().any(|(g, _)| *g == "Startup items");
+                let permanent = report.deleted > 0 && report.deleted >= report.bytes;
                 self.notice = Some(
-                    crate::words::local(
-                        "Removed. It won't start next time. You can put it back from the Trash.",
-                    )
+                    crate::words::local(match (startup, permanent) {
+                        (true, _) => {
+                            "Removed. It won't start next time. You can put it back from the Trash."
+                        }
+                        (false, true) => "Deleted.",
+                        (false, false) => "Moved to the Trash. You can put it back from there.",
+                    })
                     .into(),
                 );
             }

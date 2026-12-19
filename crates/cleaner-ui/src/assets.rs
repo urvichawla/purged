@@ -53,7 +53,6 @@ static FILES: &[(&str, &[u8])] = embed!(
     "icons/home.svg",
     "icons/layers.svg",
     "icons/map.svg",
-    "icons/moon.svg",
     "icons/play.svg",
     "icons/refresh.svg",
     "icons/reveal.svg",

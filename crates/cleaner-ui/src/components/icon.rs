@@ -27,7 +27,6 @@ pub enum Icon {
     Maximize,
     Minimize,
     Monitor,
-    Moon,
     Play,
     Recycle,
     Refresh,
@@ -47,7 +46,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 40] = [
         Self::Apps,
         Self::ArrowRight,
         Self::Check,
@@ -62,7 +61,6 @@ impl Icon {
         Self::Home,
         Self::Layers,
         Self::Map,
-        Self::Moon,
         Self::Play,
         Self::Refresh,
         Self::Reveal,
@@ -122,7 +120,6 @@ impl Icon {
             Self::Home => "icons/home.svg",
             Self::Layers => "icons/layers.svg",
             Self::Map => "icons/map.svg",
-            Self::Moon => "icons/moon.svg",
             Self::Play => "icons/play.svg",
             Self::Refresh => "icons/refresh.svg",
             Self::Reveal => "icons/reveal.svg",

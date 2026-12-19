@@ -243,10 +243,20 @@ impl CleanerApp {
             ))
         };
 
+        let rescanning = self.large_rescanning();
         let summary = summary_card(theme, headline, detail).child(
             div()
                 .flex()
                 .gap(px(12.0))
+                .child(
+                    Button::new(
+                        "large-rescan",
+                        if rescanning { "Scanning…" } else { "Rescan" },
+                    )
+                    .leading(Icon::Refresh)
+                    .disabled(busy || rescanning)
+                    .on_click(cx.listener(|this, _, _, cx| this.rescan_large(cx))),
+                )
                 .child(
                     Button::new(
                         "large-select-all",

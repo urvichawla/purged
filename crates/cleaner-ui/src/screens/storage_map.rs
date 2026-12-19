@@ -2,11 +2,11 @@ use cleaner_core::units::{format_bytes, format_count};
 use cleaner_core::{CategoryKind, ScanSummary, StorageCategory, StorageItem};
 use gpui::{
     AnyElement, BoxShadow, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, div, hsla, img, linear_color_stop,
-    linear_gradient, point, prelude::*, px, relative,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, StatefulInteractiveElement, Styled, div,
+    hsla, img, linear_color_stop, linear_gradient, point, prelude::*, px, relative,
 };
 
-use super::page_title;
+use super::{notice_banner, page_title};
 use crate::app::CleanerApp;
 use crate::components::{Button, Icon, glass, icon, letter_badge};
 use crate::theme::{Platform, Theme, font, space, weight};
@@ -121,7 +121,11 @@ impl CleanerApp {
                     .child(header)
                     .when(self.snapshot.scan.is_some(), |d| d.child(drives)),
             )
+            .when_some(self.notice.clone(), |d, message| {
+                d.child(notice_banner(theme, message, cx))
+            })
             .child(body)
+            .children(self.item_menu_view(theme, cx))
     }
 
     fn empty_state(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -230,6 +234,8 @@ impl CleanerApp {
                     .left_0()
                     .right_0()
                     .h(relative(0.55))
+                    .rounded_tl(px(TILE_RADIUS - 1.0))
+                    .rounded_tr(px(TILE_RADIUS - 1.0))
                     .bg(linear_gradient(
                         180.0,
                         linear_color_stop(white.opacity(0.22), 0.0),
@@ -347,12 +353,26 @@ impl CleanerApp {
                     .flex_col()
                     .children(category.items.iter().enumerate().map(|(i, item)| {
                         let path = item.path.clone();
+                        let bytes = item.bytes;
                         let drill = browsable && path.as_ref().is_some_and(|p| demo || p.is_dir());
                         div()
                             .id(("category-item", i))
                             .debug_selector(move || format!("category-item-{}", i))
                             .when_some(path, |row, path| {
+                                let menu_path = path.clone();
                                 row.cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Right,
+                                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                            this.open_item_menu(
+                                                menu_path.clone(),
+                                                bytes,
+                                                drill,
+                                                event.position,
+                                                cx,
+                                            )
+                                        }),
+                                    )
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if drill {
                                             this.browse(path.clone(), cx);

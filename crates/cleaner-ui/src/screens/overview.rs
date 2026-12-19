@@ -10,7 +10,7 @@ use gpui::{
 
 use super::{heading, menu_list};
 use crate::app::{CleanerApp, Screen};
-use crate::components::{Button, Icon, IconButton, RingStyle, glass, globe, icon, ring};
+use crate::components::{Button, Icon, RingStyle, glass, globe, icon, ring};
 use crate::theme::{Mode, Theme, font, space, weight};
 
 const TILE_HEIGHT: f32 = 104.0;
@@ -132,22 +132,7 @@ impl CleanerApp {
                 target: Screen::LargeFiles,
             },
         ];
-        let mode_icon = match theme.mode {
-            Mode::Light => Icon::Sun,
-            Mode::Dark => Icon::Moon,
-        };
-
-        let header = div().relative().child(greeting(theme, disk)).child(
-            div()
-                .absolute()
-                .top(px(space::HEADER_TOP + 6.0))
-                .right(px(-8.0))
-                .child(
-                    IconButton::new("toggle-mode", mode_icon)
-                        .plain()
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_mode(cx))),
-                ),
-        );
+        let header = greeting(theme, disk);
 
         let other = self.other_drive().cloned();
         let shown = self.shown_usage();

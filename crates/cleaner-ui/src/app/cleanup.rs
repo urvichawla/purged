@@ -192,6 +192,28 @@ impl CleanerApp {
         }
         if let Some(scan) = self.snapshot.scan.as_mut() {
             scan.large_files.retain(|f| keep(&f.path));
+            for category in scan.categories.iter_mut() {
+                let gone: u64 = category
+                    .items
+                    .iter()
+                    .filter(|i| i.path.as_ref().is_some_and(|p| !keep(p)))
+                    .map(|i| i.bytes)
+                    .sum();
+                category.items.retain(|i| i.path.as_ref().is_none_or(&keep));
+                category.bytes = category.bytes.saturating_sub(gone);
+            }
+        }
+        if let Some(browser) = self.browser.as_mut()
+            && let Load::Ready(folder) = &mut browser.folder
+        {
+            let gone: u64 = folder
+                .entries
+                .iter()
+                .filter(|e| !keep(&e.path))
+                .map(|e| e.bytes)
+                .sum();
+            folder.entries.retain(|e| keep(&e.path));
+            folder.bytes = folder.bytes.saturating_sub(gone);
         }
         if let Load::Ready((_, files)) = &mut self.large_drive {
             files.retain(|f| keep(&f.path));

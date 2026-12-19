@@ -87,6 +87,12 @@ impl CleanerApp {
             for target in targets.iter().filter(|t| t.group == "Startup items") {
                 self.stop_startup(&target.path);
             }
+            if targets
+                .iter()
+                .all(|t| t.group == super::browse::STORAGE_GROUP)
+            {
+                self.quiet_trash = true;
+            }
             self.trash_now(targets, cx);
         }
         cx.notify();

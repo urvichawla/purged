@@ -38,6 +38,7 @@ use cleaner_core::startup::StartupItem;
 use cleaner_core::{CategoryKind, DiskUsage, Snapshot, demo};
 
 pub(crate) use apps::AppSort;
+pub(crate) use browse::ItemPick;
 pub(crate) use duplicates::DupeSort;
 use gpui::{
     Animation, AnimationExt, AnyElement, Context, ElementId, FocusHandle, InteractiveElement,
@@ -214,6 +215,7 @@ pub struct CleanerApp {
     pub(crate) startup_filter: Option<bool>,
     pub(crate) startup_sort: StartupSort,
     pub(crate) menu_open: Option<&'static str>,
+    pub(crate) item_menu: Option<browse::ItemMenu>,
     pub(crate) startup: Load<Vec<StartupItem>>,
     pub(crate) quiet_trash: bool,
     pub(crate) remover: Remover,
@@ -371,6 +373,7 @@ impl CleanerApp {
             startup_filter: None,
             startup_sort: StartupSort::Name,
             menu_open: None,
+            item_menu: None,
             startup: Load::Idle,
             quiet_trash: false,
             remover: setup.remover,
@@ -431,6 +434,7 @@ impl CleanerApp {
     pub(crate) fn navigate(&mut self, screen: Screen, cx: &mut Context<Self>) {
         if self.screen != screen {
             self.screen = screen;
+            self.item_menu = None;
             self.content_scroll.set_offset(gpui::Point::default());
             self.prepare(screen, cx);
             cx.notify();
@@ -458,13 +462,6 @@ impl CleanerApp {
         if self.menu_open.take().is_some() {
             cx.notify();
         }
-    }
-
-    pub(crate) fn toggle_mode(&mut self, cx: &mut Context<Self>) {
-        self.follow_system = false;
-        let mode = cx.theme().mode.toggled();
-        self.apply_mode(mode, cx);
-        self.remember_mode(cx);
     }
 
     pub(crate) fn apply_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
