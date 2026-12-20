@@ -1820,6 +1820,7 @@ fn demo_undo_and_empty_touch_nothing(cx: &mut TestAppContext) {
     assert_eq!(screen(&view, cx), Screen::LargeFiles);
 }
 
+#[cfg(unix)]
 fn backdate(path: &Path, days: u64) {
     if path.is_dir() {
         for entry in fs::read_dir(path).unwrap().flatten() {
@@ -1830,6 +1831,7 @@ fn backdate(path: &Path, days: u64) {
     fs::File::open(path).unwrap().set_modified(at).unwrap();
 }
 
+#[cfg(unix)]
 fn old_project(home: &Path, name: &str, days: u64) -> PathBuf {
     let root = home.join("code").join(name);
     write(&root.join("package.json"), 50, 1);

@@ -226,6 +226,7 @@ pub fn last_launch(app: &InstalledApp, launches: &[Launch]) -> Option<SystemTime
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::apps::Leftover;
 
     const DAY: u64 = 86_400;

@@ -168,7 +168,7 @@ pub fn find_old(root: &Path, now: SystemTime) -> Vec<OldFolder> {
     folders
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
@@ -191,7 +191,6 @@ mod tests {
         root
     }
 
-    #[cfg(unix)]
     #[test]
     fn finds_only_projects_left_alone_for_months() {
         let dir = tempfile::tempdir().unwrap();
@@ -233,7 +232,6 @@ mod tests {
         assert_eq!(names, ["old-shop", "old-tool"]);
     }
 
-    #[cfg(unix)]
     #[test]
     fn packages_of_one_project_count_once() {
         let dir = tempfile::tempdir().unwrap();
@@ -252,7 +250,6 @@ mod tests {
         assert!(found[1].extra.is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
     fn links_are_never_followed() {
         let dir = tempfile::tempdir().unwrap();

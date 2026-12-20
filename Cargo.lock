@@ -734,7 +734,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "cleaner"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cleaner-core",
  "cleaner-ui",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "cleaner-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "objc2-foundation 0.3.2",
  "rayon",
@@ -759,7 +759,7 @@ dependencies = [
 
 [[package]]
 name = "cleaner-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "cleaner-core",
