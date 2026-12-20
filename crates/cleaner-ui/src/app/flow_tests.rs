@@ -77,16 +77,21 @@ fn home() -> (tempfile::TempDir, PathBuf) {
     (dir, home)
 }
 
+fn github(home: &Path) -> Source {
+    let folder = home.join("github").display().to_string();
+    Source::folder(Path::new(folder.trim_start_matches(r"\\?\")))
+}
+
 fn updates(home: &Path) -> Updates {
     Updates::new(
-        Source::folder(&home.join("github")),
+        github(home),
         Some(home.join("apps/Purged.exe")),
         home.join("work"),
     )
 }
 
 fn publish(home: &Path, version: &str) {
-    let source = Source::folder(&home.join("github"));
+    let source = github(home);
     let name = format!("Purged{BUILD}");
     let url = source.file_url(&name);
     fs::create_dir_all(home.join("github")).unwrap();
