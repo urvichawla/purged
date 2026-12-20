@@ -12,8 +12,9 @@ use super::{CleanerApp, Screen};
 use crate::components::{Icon, glass, icon};
 use crate::theme::{Theme, font, weight};
 
-const ROW_HEIGHT: f32 = 48.0;
-const ROW_GAP: f32 = 0.0;
+const ROW_HEIGHT: f32 = 40.0;
+const ROW_GAP: f32 = 6.0;
+const HOVER_SHARE: f32 = 0.55;
 const LOGO_SIZE: f32 = 64.0;
 const BADGE_SIZE: f32 = 36.0;
 const SIDEBAR_GAP: f32 = 10.0;
@@ -89,7 +90,9 @@ impl CleanerApp {
                     FontWeight::NORMAL
                 })
                 .text_color(p.text.opacity(if selected { 1.0 } else { 0.86 }))
-                .when(!selected, |row| row.hover(move |s| s.bg(p.control)))
+                .when(!selected, |row| {
+                    row.hover(move |s| s.bg(p.selection.opacity(HOVER_SHARE)))
+                })
                 .child(icon(screen.icon()).size(px(24.0)).text_color(p.text))
                 .child(screen.title())
                 .on_click(cx.listener(move |this, _, _, cx| this.navigate(screen, cx)))
@@ -220,10 +223,10 @@ fn brand(theme: &Theme) -> impl IntoElement {
     div()
         .flex()
         .items_center()
-        .gap(px(16.0))
-        .px_1()
-        .pt(px(28.0))
-        .pb(px(46.0))
+        .gap(px(11.0))
+        .pl(px(15.0))
+        .pt(px(18.0))
+        .pb(px(24.0))
         .child(img("art/logo.svg").size(px(LOGO_SIZE)).flex_none())
         .child(
             div()

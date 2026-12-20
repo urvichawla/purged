@@ -2,6 +2,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::bin::Moved;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Removal {
     #[default]
@@ -33,6 +35,7 @@ pub struct Report {
     pub in_use: u64,
     pub groups: Vec<(&'static str, u64)>,
     pub failed: Vec<PathBuf>,
+    pub trashed: Vec<Moved>,
     pub took: Duration,
 }
 
@@ -59,25 +62,6 @@ pub fn skip_bin(targets: &mut [Target]) {
     for target in targets.iter_mut().filter(|t| t.removal == Removal::Trash) {
         target.removal = Removal::Delete;
     }
-}
-
-pub fn move_to_trash(path: &Path) -> io::Result<()> {
-    context()
-        .delete(path)
-        .map_err(|e| io::Error::other(e.to_string()))
-}
-
-#[cfg(target_os = "macos")]
-fn context() -> trash::TrashContext {
-    use trash::macos::{DeleteMethod, TrashContextExtMacos};
-    let mut context = trash::TrashContext::default();
-    context.set_delete_method(DeleteMethod::NsFileManager);
-    context
-}
-
-#[cfg(not(target_os = "macos"))]
-fn context() -> trash::TrashContext {
-    trash::TrashContext::default()
 }
 
 pub fn is_safe(path: &Path, home: &Path) -> bool {
@@ -116,7 +100,7 @@ pub struct Progress {
 pub fn trash_all(
     targets: &[Target],
     home: &Path,
-    remove: impl Fn(&Path) -> io::Result<()>,
+    remove: impl Fn(&Path) -> io::Result<Option<PathBuf>>,
 ) -> Report {
     trash_all_with(targets, home, remove, |_| {})
 }
@@ -124,7 +108,7 @@ pub fn trash_all(
 pub fn trash_all_with(
     targets: &[Target],
     home: &Path,
-    remove: impl Fn(&Path) -> io::Result<()>,
+    remove: impl Fn(&Path) -> io::Result<Option<PathBuf>>,
     mut on_progress: impl FnMut(Progress),
 ) -> Report {
     let started = Instant::now();
@@ -133,10 +117,18 @@ pub fn trash_all_with(
         match target.removal {
             Removal::Trash => {
                 let files = crate::fsize::count_files(&target.path);
-                if is_safe(&target.path, home) && remove(&target.path).is_ok() {
-                    report.add(target, files);
-                } else {
-                    report.failed.push(target.path.clone());
+                let safe = is_safe(&target.path, home);
+                match safe.then(|| remove(&target.path)) {
+                    Some(Ok(held)) => {
+                        report.add(target, files);
+                        report.trashed.push(Moved {
+                            from: target.path.clone(),
+                            held,
+                            bytes: target.bytes,
+                            files,
+                        });
+                    }
+                    _ => report.failed.push(target.path.clone()),
                 }
             }
             Removal::Delete => {
@@ -159,6 +151,7 @@ pub fn trash_all_with(
                 match (emptied, before) {
                     (true, Some(before)) => {
                         let left = after.unwrap_or_default();
+                        report.trashed.clear();
                         report.add_bytes(
                             target,
                             before.bytes.saturating_sub(left.bytes),
@@ -209,12 +202,13 @@ mod tests {
         assert!(!crate::settings::Settings::default().skip_recycle_bin);
     }
 
-    fn remove(path: &Path) -> io::Result<()> {
+    fn remove(path: &Path) -> io::Result<Option<PathBuf>> {
         if path.is_dir() {
-            fs::remove_dir_all(path)
+            fs::remove_dir_all(path)?;
         } else {
-            fs::remove_file(path)
+            fs::remove_file(path)?;
         }
+        Ok(None)
     }
 
     #[test]
@@ -259,18 +253,10 @@ mod tests {
         assert_eq!(report.files, 1);
         assert_eq!(report.groups, [("Caches", 100)]);
         assert_eq!(report.failed.len(), 2);
+        assert_eq!(report.trashed.len(), 1);
+        assert_eq!(report.trashed[0].from, cache);
         assert!(!cache.exists());
         assert!(home.exists());
-    }
-
-    #[test]
-    #[ignore = "moves a temp file to the real Trash"]
-    fn real_trash_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("cleaner-trash-test.txt");
-        fs::write(&file, b"cleaner").unwrap();
-        move_to_trash(&file).unwrap();
-        assert!(!file.exists());
     }
 
     #[test]

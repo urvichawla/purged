@@ -173,7 +173,7 @@ fn text_of(data: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
-fn values(key: &Key) -> Values {
+fn raw_values(key: &Key) -> Vec<(String, u32, Vec<u8>)> {
     let mut found = Vec::new();
     let mut name = vec![0u16; 16_384];
     let mut data = vec![0u8; 4_096];
@@ -201,21 +201,50 @@ fn values(key: &Key) -> Values {
         if status != ERROR_SUCCESS {
             break;
         }
-        let bytes = &data[..data_len as usize];
-        let value = match kind {
-            REG_SZ | REG_EXPAND_SZ => Some(text_of(bytes)),
-            REG_DWORD if bytes.len() >= 4 => Some(format!(
-                "0x{:x}",
-                u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
-            )),
-            _ => None,
-        };
-        if let Some(value) = value {
-            found.push((String::from_utf16_lossy(&name[..name_len as usize]), value));
-        }
+        found.push((
+            String::from_utf16_lossy(&name[..name_len as usize]),
+            kind,
+            data[..data_len as usize].to_vec(),
+        ));
         index += 1;
     }
     found
+}
+
+fn values(key: &Key) -> Values {
+    raw_values(key)
+        .into_iter()
+        .filter_map(|(name, kind, bytes)| {
+            let value = match kind {
+                REG_SZ | REG_EXPAND_SZ => text_of(&bytes),
+                REG_DWORD => format!(
+                    "0x{:x}",
+                    u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?)
+                ),
+                _ => return None,
+            };
+            Some((name, value))
+        })
+        .collect()
+}
+
+pub(crate) fn registry_subkeys(path: &str) -> Vec<String> {
+    open_key(path)
+        .map(|key| subkeys(&key))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|name| format!("{path}\\{name}"))
+        .collect()
+}
+
+pub(crate) fn registry_binaries(path: &str) -> Vec<(String, Vec<u8>)> {
+    open_key(path)
+        .map(|key| raw_values(&key))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|(_, kind, _)| *kind == REG_BINARY)
+        .map(|(name, _, data)| (name, data))
+        .collect()
 }
 
 pub(crate) fn registry_entries(path: &str) -> Vec<(String, Values)> {

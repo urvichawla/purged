@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use cleaner_core::bin::Moved;
 use cleaner_core::trash::{Progress, Report, Target};
 use gpui::{Context, Task};
 
@@ -120,7 +121,16 @@ pub(crate) fn demo_trash(targets: &[Target], mut on_progress: impl FnMut(Progres
     let mut report = Report::default();
     for (i, target) in targets.iter().enumerate() {
         std::thread::sleep(DEMO_STEP);
-        report.add(target, (target.bytes / 700_000).max(1));
+        let files = (target.bytes / 700_000).max(1);
+        report.add(target, files);
+        if !target.removal.is_permanent() {
+            report.trashed.push(Moved {
+                from: target.path.clone(),
+                held: None,
+                bytes: target.bytes,
+                files,
+            });
+        }
         on_progress(Progress {
             done: i + 1,
             bytes: report.bytes,

@@ -21,14 +21,11 @@
       <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.08"/>
       <stop offset="1" stop-color="#A8F6FF" stop-opacity="0.75"/>
     </linearGradient>
-    <clipPath id="ringFront"><rect x="-200" y="162" width="800" height="400" transform="rotate(-16 178 162)"/></clipPath>
-    <clipPath id="ringBack"><rect x="-200" y="-238" width="800" height="400" transform="rotate(-16 178 162)"/></clipPath>
   </defs>
   <ellipse cx="180" cy="160" rx="118" ry="56" transform="rotate(-14 180 160)" fill="#E9B8FF" opacity="0.4" filter="url(#b26)"/>
   <path d="M30 196 C 80 120 170 92 300 98 C 220 110 130 140 60 214 Z" fill="#F4DAFF" opacity="0.35" filter="url(#b14)"/>
   <path d="M90 232 C 170 236 270 200 334 132 C 290 210 200 246 120 246 Z" fill="#E7C8FF" opacity="0.3" filter="url(#b14)"/>
   <circle cx="180" cy="150" r="92" fill="#C7A6FF" opacity="0.35" filter="url(#b26)"/>
-  <ellipse cx="178" cy="162" rx="160" ry="44" transform="rotate(-16 178 162)" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.45" clip-path="url(#ringBack)"/>
   <circle cx="178" cy="148" r="104" fill="url(#bubble)"/>
   <circle cx="178" cy="148" r="104" fill="none" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.2"/>
   <circle cx="180" cy="150" r="90" fill="#6FE8F0" opacity="0.4" filter="url(#b14)"/>
@@ -42,8 +39,6 @@
   <circle cx="180" cy="150" r="78" fill="none" stroke="#C8F7FF" stroke-opacity="0.6" stroke-width="1.3"/>
   <path d="M148 152 L171 175 L214 130" fill="none" stroke="#9FF4F4" stroke-opacity="0.55" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" filter="url(#b6)"/>
   <path d="M148 152 L171 175 L214 130" fill="none" stroke="#B4F7F4" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="178" cy="162" rx="160" ry="44" transform="rotate(-16 178 162)" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-opacity="0.25" filter="url(#b6)" clip-path="url(#ringFront)"/>
-  <ellipse cx="178" cy="162" rx="160" ry="44" transform="rotate(-16 178 162)" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.85" clip-path="url(#ringFront)"/>
   <g>
     <rect x="44" y="70" width="9" height="16" rx="3" fill="#7F8CFF" transform="rotate(-30 48 78)"/>
     <rect x="318" y="196" width="8" height="15" rx="3" fill="#FFD45A" transform="rotate(35 322 203)"/>

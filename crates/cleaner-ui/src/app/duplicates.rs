@@ -5,6 +5,7 @@ use std::sync::Arc;
 use cleaner_core::demo;
 use cleaner_core::duplicates::{self, DuplicateGroup, FileType};
 use cleaner_core::scan::Progress;
+use cleaner_core::trash::Target;
 use gpui::Context;
 
 use super::CleanerApp;
@@ -191,11 +192,13 @@ impl CleanerApp {
     }
 
     pub(crate) fn trash_dupes(&mut self, cx: &mut Context<Self>) {
-        let Some(groups) = self.dupes.ready() else {
-            return;
-        };
-        let targets = duplicates::targets(groups, &self.dupe_picked).collect();
-        self.trash(targets, cx);
+        self.trash(self.dupe_targets(), cx);
+    }
+
+    pub(crate) fn dupe_targets(&self) -> Vec<Target> {
+        self.dupes.ready().map_or_else(Vec::new, |groups| {
+            duplicates::targets(groups, &self.dupe_picked).collect()
+        })
     }
 
     pub(crate) fn duplicate_bytes(&self) -> Option<u64> {

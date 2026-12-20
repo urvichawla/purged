@@ -8,5 +8,5 @@ mod words;
 
 pub use app::CleanerApp;
 pub use assets::Assets;
-pub use platform::window_options;
+pub use platform::{setup, window_options};
 pub use theme::{Mode, Platform, Theme};

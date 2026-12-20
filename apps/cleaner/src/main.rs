@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use cleaner_ui::{Assets, CleanerApp, window_options};
+use cleaner_ui::{Assets, CleanerApp, setup, window_options};
 use gpui::{App, AppContext, TaskExt};
 
 fn main() {
@@ -16,6 +16,7 @@ fn main() {
                 }
             })
             .detach();
+            setup(cx);
             cx.open_window(window_options(cx), |window, cx| {
                 cx.new(|cx| CleanerApp::new(window, cx))
             })

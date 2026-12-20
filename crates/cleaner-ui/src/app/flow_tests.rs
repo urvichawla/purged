@@ -2,21 +2,45 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use cleaner_core::bin::{self, Bin};
 use cleaner_core::junk::{Cleanable, JunkKind};
 use cleaner_core::scan::Locations;
 use cleaner_core::settings::Settings;
+use cleaner_core::update::{BUILD, Source};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 
-use super::{CleanerApp, Load, Screen, Setup};
+use super::updates::{Updates, Updating};
+use super::{CleanerApp, Load, Screen, Setup, Sheet};
 use crate::theme::{ActiveTheme, Mode};
 
-fn delete(path: &Path) -> io::Result<()> {
-    if path.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
+const NEW_APP: &str = "3e251d279782d6b3aff8badc87bbb7c56ab11550d8441c03ae951d1c9d759274";
+
+fn fake_trash(home: &Path) -> PathBuf {
+    home.with_file_name("bin")
 }
+
+fn put(path: &Path) -> io::Result<Option<PathBuf>> {
+    let home = path.ancestors().find(|p| p.ends_with("home")).unwrap();
+    let trash = fake_trash(home);
+    fs::create_dir_all(&trash)?;
+    let held = trash.join(format!("{}", fs::read_dir(&trash)?.count()));
+    fs::rename(path, &held)?;
+    Ok(Some(held))
+}
+
+const FAKE: Bin = Bin {
+    put,
+    take_back: bin::take_back_held,
+    look: |home| bin::look_in(&[fake_trash(home)]),
+    empty: |home| bin::empty_folders(&[fake_trash(home)]),
+};
+
+const OFF_LIMITS: Bin = Bin {
+    put: |_| panic!("demo mode moved a file"),
+    take_back: |_| panic!("demo mode moved a file"),
+    look: |_| panic!("demo mode looked in the Trash"),
+    empty: |_| panic!("demo mode emptied the Trash"),
+};
 
 fn write(path: &Path, bytes: usize, fill: u8) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -40,6 +64,7 @@ fn locations(home: &Path) -> Locations {
                 home.join("Library/Developer/CoreSimulator/Caches"),
                 "Simulator caches",
             ),
+            Cleanable::old_projects(home.to_path_buf()),
         ],
         large_file_threshold: 1_000_000,
     }
@@ -50,6 +75,32 @@ fn home() -> (tempfile::TempDir, PathBuf) {
     let home = dir.path().canonicalize().unwrap().join("home");
     fs::create_dir_all(&home).unwrap();
     (dir, home)
+}
+
+fn updates(home: &Path) -> Updates {
+    Updates::new(
+        Source::folder(&home.join("github")),
+        Some(home.join("apps/Purged.exe")),
+        home.join("work"),
+    )
+}
+
+fn publish(home: &Path, version: &str) {
+    let source = Source::folder(&home.join("github"));
+    let name = format!("Purged{BUILD}");
+    let url = source.file_url(&name);
+    fs::create_dir_all(home.join("github")).unwrap();
+    fs::create_dir_all(home.join("apps")).unwrap();
+    fs::write(home.join("apps/Purged.exe"), b"old app").unwrap();
+    fs::write(home.join("github").join(&name), b"new app").unwrap();
+    fs::write(
+        home.join("github/latest.json"),
+        format!(
+            r#"{{"tag_name":"v{version}","html_url":"{}/releases/tag/v{version}","assets":[{{"name":"{name}","size":7,"digest":"sha256:{NEW_APP}","browser_download_url":"{url}"}}]}}"#,
+            super::REPOSITORY
+        ),
+    )
+    .unwrap();
 }
 
 fn open<'a>(
@@ -67,7 +118,8 @@ fn open<'a>(
         screen,
         settings_path: Some(home.join("settings.txt")),
         forced_mode: None,
-        remover: delete,
+        bin: FAKE,
+        updates: updates(home),
     };
     let (view, cx) = cx.add_window_view(|window, cx| CleanerApp::with_setup(window, cx, setup));
     settle(cx);
@@ -771,6 +823,7 @@ fn finished_uninstall_offers_leftovers(cx: &mut TestAppContext) {
         }],
         uninstaller: Some("u.exe".into()),
         installed: None,
+        last_used: None,
         kind: cleaner_core::apps::AppKind::Program { key: "k".into() },
         note: None,
     };
@@ -887,7 +940,8 @@ fn open_demo<'a>(
         screen,
         settings_path: Some(home.join("settings.txt")),
         forced_mode: None,
-        remover: delete,
+        bin: OFF_LIMITS,
+        updates: updates(home),
     };
     let (view, cx) = cx.add_window_view(|window, cx| CleanerApp::with_setup(window, cx, setup));
     cx.simulate_resize(gpui::size(gpui::px(1470.0), gpui::px(2400.0)));
@@ -961,13 +1015,14 @@ fn audit_smart_cleanup_buttons(cx: &mut TestAppContext) {
     let off = |view: &Entity<CleanerApp>, cx: &mut VisualTestContext| {
         view.read_with(cx, |app, _| app.junk_off.len())
     };
-    let kind = view.read_with(cx, |app, _| app.junk.ready().unwrap()[0].kind);
+    let kind = view.read_with(cx, |app, _| app.junk.ready().unwrap()[1].kind);
+    assert_eq!(off(&view, cx), 1, "old projects start unticked");
 
     click(cx, format!("junk-{kind:?}"));
-    assert_eq!(off(&view, cx), 1, "tick box should untick the group");
+    assert_eq!(off(&view, cx), 2, "tick box should untick the group");
     assert!(view.read_with(cx, |app, _| !app.junk_open.contains(&kind)) || true);
     click(cx, format!("junk-{kind:?}"));
-    assert_eq!(off(&view, cx), 0);
+    assert_eq!(off(&view, cx), 1);
 
     let open_before = view.read_with(cx, |app, _| app.junk_open.contains(&kind));
     click(cx, format!("junk-open-{kind:?}"));
@@ -1315,4 +1370,554 @@ fn audit_settings_buttons(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |app, _| app.notice.is_some()));
     click(cx, "dismiss-notice");
     assert!(view.read_with(cx, |app, _| app.notice.is_none()));
+}
+
+#[gpui::test]
+fn menu_opens_settings_about_and_updates(cx: &mut TestAppContext) {
+    use crate::platform::{About, CheckForUpdates};
+    let (_dir, home) = home();
+    cx.update(crate::platform::setup);
+    let (view, cx) = open_demo(cx, &home, Screen::Overview);
+
+    cx.simulate_keystrokes("secondary-,");
+    settle(cx);
+    assert_eq!(screen(&view, cx), Screen::Settings);
+
+    cx.dispatch_action(About);
+    settle(cx);
+    assert!(view.read_with(cx, |app, _| matches!(app.sheet, Some(super::Sheet::About))));
+    assert!(cx.debug_bounds("sheet").is_some());
+
+    cx.simulate_keystrokes("secondary-,");
+    settle(cx);
+    assert!(view.read_with(cx, |app, _| app.sheet.is_none()));
+
+    cx.dispatch_action(CheckForUpdates);
+    settle(cx);
+    assert!(view.read_with(cx, |app, _| {
+        matches!(app.sheet, Some(Sheet::Update)) && matches!(app.updates.state, Updating::Failed(_))
+    }));
+}
+
+#[gpui::test]
+fn checks_downloads_installs_and_restarts(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    publish(&home, "99.0.0");
+    let (view, cx) = open(cx, &home, Screen::Settings);
+    assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Idle)));
+
+    click(cx, "check-updates");
+    settle(cx);
+    assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Found(_))));
+    click(cx, "update-notes");
+    assert_eq!(
+        cx.opened_url(),
+        Some(format!("{}/releases/tag/v99.0.0", super::REPOSITORY))
+    );
+
+    click(cx, "start-update");
+    settle(cx);
+    assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Ready(_))));
+    assert_eq!(fs::read(home.join("apps/Purged.exe")).unwrap(), b"new app");
+    assert!(!home.join("work").exists());
+
+    let mut restarted = cx.expect_restart();
+    click(cx, "restart-update");
+    let (path, _) = restarted.try_recv().unwrap().unwrap();
+    assert_eq!(path, Some(home.join("apps/Purged.exe")));
+}
+
+#[gpui::test]
+fn update_goes_to_downloads_when_it_cannot_be_replaced(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    publish(&home, "99.0.0");
+    fs::create_dir_all(home.join("Downloads")).unwrap();
+    let (view, cx) = open(cx, &home, Screen::Settings);
+    view.update(cx, |app, _| app.updates.place = None);
+    click(cx, "check-updates");
+    click(cx, "start-update");
+    settle(cx);
+    let kept = home.join("Downloads").join(format!("Purged-99.0.0{BUILD}"));
+    assert!(view.read_with(
+        cx,
+        |app, _| matches!(&app.updates.state, Updating::Kept(p) if *p == kept)
+    ));
+    assert_eq!(fs::read(kept).unwrap(), b"new app");
+}
+
+#[gpui::test]
+fn launch_checks_only_when_the_box_is_ticked(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    publish(&home, "99.0.0");
+    {
+        let (view, cx) = open(cx, &home, Screen::Settings);
+        assert!(no_sheet(&view, cx));
+        click(cx, "auto-update");
+        assert!(no_sheet(&view, cx));
+        assert!(Settings::load_from(&home.join("settings.txt")).auto_update);
+    }
+    {
+        let (view, cx) = open(cx, &home, Screen::Overview);
+        assert!(view.read_with(cx, |app, _| {
+            matches!(app.sheet, Some(Sheet::Update))
+                && matches!(app.updates.state, Updating::Found(_))
+        }));
+    }
+    for version in ["0.0.1", "gone"] {
+        publish(&home, version);
+        let (view, cx) = open(cx, &home, Screen::Overview);
+        assert!(no_sheet(&view, cx));
+        assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Idle)));
+    }
+}
+
+#[gpui::test]
+fn newest_version_says_so(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    publish(&home, env!("CARGO_PKG_VERSION"));
+    let (view, cx) = open(cx, &home, Screen::Settings);
+    click(cx, "check-updates");
+    settle(cx);
+    assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Current)));
+    click(cx, "auto-update-sheet");
+    assert!(view.read_with(cx, |app, _| app.settings.auto_update));
+    click(cx, "close-update");
+    assert!(no_sheet(&view, cx));
+}
+
+#[gpui::test]
+fn others_row_opens_the_full_list(cx: &mut TestAppContext) {
+    use cleaner_core::CategoryKind;
+    let (_dir, home) = home();
+    for i in 1..=5 {
+        write(&home.join(format!("Downloads/file-{i}.zip")), i * 10_000, 1);
+        write(&home.join(format!("Documents/note-{i}.txt")), i * 10_000, 2);
+        write(
+            &home.join(format!("Applications/App {i}.app/Contents/data")),
+            i * 10_000,
+            3,
+        );
+        write(&home.join(format!("stuff-{i}/data")), i * 10_000, 4);
+    }
+    let (view, cx) = open(cx, &home, Screen::StorageMap);
+    cx.simulate_resize(gpui::size(gpui::px(1470.0), gpui::px(2400.0)));
+    finish_scan(&view, cx);
+
+    for (kind, folder) in [
+        (CategoryKind::Downloads, home.join("Downloads")),
+        (CategoryKind::Documents, home.join("Documents")),
+        (CategoryKind::Other, home.clone()),
+    ] {
+        view.update(cx, |app, cx| app.select_category(kind, cx));
+        settle(cx);
+        view.read_with(cx, |app, _| {
+            let scan = app.snapshot.scan.as_ref().unwrap();
+            let rest = &scan.category(kind).unwrap().items[3];
+            assert_eq!((rest.name.as_str(), &rest.path), ("Others", &None));
+        });
+        click(cx, "category-item-3");
+        settle(cx);
+        view.read_with(cx, |app, _| {
+            let browser = app.browser.as_ref().unwrap();
+            assert_eq!(browser.current(), Some(folder.as_path()));
+        });
+        view.update(cx, |app, cx| app.close_browser(cx));
+    }
+
+    view.update(cx, |app, cx| {
+        app.select_category(CategoryKind::Applications, cx)
+    });
+    click(cx, "category-item-3");
+    assert_eq!(screen(&view, cx), Screen::Applications);
+}
+
+fn finish_scan(view: &Entity<CleanerApp>, cx: &mut VisualTestContext) {
+    while view.read_with(cx, |app, _| {
+        app.is_scanning() || app.snapshot.scan.is_none()
+    }) {
+        settle(cx);
+    }
+}
+
+#[gpui::test]
+fn scanning_again_keeps_the_picked_category(cx: &mut TestAppContext) {
+    use cleaner_core::CategoryKind;
+    let (_dir, home) = home();
+    write(&home.join("Applications/App.app/Contents/data"), 50_000, 1);
+    write(&home.join("Downloads/file.zip"), 10_000, 2);
+    let (view, cx) = open(cx, &home, Screen::StorageMap);
+    finish_scan(&view, cx);
+    let picked = |cx: &mut VisualTestContext| view.read_with(cx, |app, _| app.selected_category);
+    assert_eq!(picked(cx), CategoryKind::Applications);
+
+    view.update(cx, |app, cx| {
+        app.select_category(CategoryKind::Downloads, cx);
+        app.start_scan(cx);
+        assert!(app.is_scanning());
+    });
+    finish_scan(&view, cx);
+    assert_eq!(picked(cx), CategoryKind::Downloads);
+}
+
+fn pass(cx: &mut VisualTestContext, millis: u64) {
+    for _ in 0..millis.div_ceil(20) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+    }
+}
+
+fn press(cx: &mut VisualTestContext, selector: &'static str) -> gpui::Point<gpui::Pixels> {
+    settle(cx);
+    let at = cx.debug_bounds(selector).unwrap().center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::none());
+    at
+}
+
+fn old_installer(
+    cx: &mut TestAppContext,
+    extra: &str,
+) -> (
+    tempfile::TempDir,
+    PathBuf,
+    Entity<CleanerApp>,
+    VisualTestContext,
+) {
+    let (dir, home) = home();
+    let file = home.join("Downloads/old-installer.dmg");
+    write(&file, 2_000_000, 1);
+    fs::write(
+        home.join("settings.txt"),
+        format!("confirm_delete=on\n{extra}"),
+    )
+    .unwrap();
+    let (view, cx) = open(cx, &home, Screen::LargeFiles);
+    finish_scan(&view, cx);
+    view.update(cx, |app, cx| {
+        app.locations.as_mut().unwrap().large_file_threshold = 1_000_000;
+        app.start_scan(cx);
+    });
+    finish_scan(&view, cx);
+    click(cx, "large-old-installer.dmg");
+    (dir, file, view, cx.clone())
+}
+
+#[gpui::test]
+fn holding_to_the_end_moves_to_trash(cx: &mut TestAppContext) {
+    let (_dir, file, view, mut cx) = old_installer(cx, "");
+    let cx = &mut cx;
+    let at = press(cx, "large-trash");
+    pass(cx, 500);
+    assert!(view.read_with(cx, |app, _| !app.is_trashing()));
+    assert!(file.exists());
+    pass(cx, 500);
+    assert!(view.read_with(cx, |app, _| app.is_bursting()));
+    assert!(file.exists());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, Modifiers::none());
+    pass(cx, 900);
+    assert!(no_sheet(&view, cx));
+    assert!(!file.exists());
+    settle(cx);
+    assert_eq!(screen(&view, cx), Screen::CleanupComplete);
+}
+
+#[gpui::test]
+fn letting_go_early_or_sliding_off_does_nothing(cx: &mut TestAppContext) {
+    let (_dir, file, view, mut cx) = old_installer(cx, "");
+    let cx = &mut cx;
+    let at = press(cx, "large-trash");
+    pass(cx, 600);
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, Modifiers::none());
+    pass(cx, 2_000);
+    assert!(view.read_with(cx, |app, _| app.purge.is_none()));
+
+    press(cx, "large-trash");
+    pass(cx, 300);
+    let away = gpui::point(gpui::px(4.0), gpui::px(4.0));
+    cx.simulate_mouse_move(away, Some(gpui::MouseButton::Left), Modifiers::none());
+    pass(cx, 2_000);
+    cx.simulate_mouse_up(away, gpui::MouseButton::Left, Modifiers::none());
+    pass(cx, 500);
+
+    assert!(view.read_with(cx, |app, _| app.purge.is_none() && !app.is_trashing()));
+    assert!(no_sheet(&view, cx));
+    assert!(file.exists());
+}
+
+#[gpui::test]
+fn a_quick_click_still_asks(cx: &mut TestAppContext) {
+    let (_dir, file, view, mut cx) = old_installer(cx, "");
+    let cx = &mut cx;
+    click(cx, "large-trash");
+    assert!(!no_sheet(&view, cx));
+    assert!(file.exists());
+    click(cx, "cancel-sheet");
+    assert!(file.exists());
+}
+
+#[gpui::test]
+fn holding_works_with_animations_off(cx: &mut TestAppContext) {
+    let (_dir, file, view, mut cx) = old_installer(cx, "animations=off\n");
+    let cx = &mut cx;
+    press(cx, "large-trash");
+    pass(cx, 1_000);
+    assert!(!file.exists());
+    assert!(view.read_with(cx, |app, _| app.purge.is_none()));
+}
+
+#[gpui::test]
+fn holding_in_duplicates_keeps_one_copy(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    let copies = [home.join("Pictures/a.jpg"), home.join("Downloads/a.jpg")];
+    for copy in &copies {
+        write(copy, 1_500_000, 5);
+    }
+    fs::write(home.join("settings.txt"), "confirm_delete=on\n").unwrap();
+    let (view, cx) = open(cx, &home, Screen::Duplicates);
+    click(cx, "find-dupes");
+    press(cx, "trash-dupes");
+    pass(cx, 2_000);
+    settle(cx);
+    assert!(no_sheet(&view, cx));
+    assert_eq!(copies.iter().filter(|c| c.exists()).count(), 1);
+}
+
+fn trash_installer(
+    cx: &mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    PathBuf,
+    Entity<CleanerApp>,
+    VisualTestContext,
+) {
+    let (dir, file, view, mut window) = old_installer(cx, "");
+    click(&mut window, "large-trash");
+    click(&mut window, "confirm-sheet");
+    assert!(!file.exists());
+    assert_eq!(screen(&view, &mut window), Screen::CleanupComplete);
+    (dir, file, view, window)
+}
+
+fn on_screen(cx: &mut VisualTestContext, selector: &'static str) -> bool {
+    settle(cx);
+    cx.debug_bounds(selector).is_some()
+}
+
+#[gpui::test]
+fn undo_puts_files_back(cx: &mut TestAppContext) {
+    let (_dir, file, view, mut cx) = trash_installer(cx);
+    let cx = &mut cx;
+    assert_eq!(view.read_with(cx, |app, _| app.history.len()), 1);
+
+    click(cx, "undo-trash");
+
+    assert_eq!(fs::metadata(&file).unwrap().len(), 2_000_000);
+    assert!(view.read_with(cx, |app, _| app.history.is_empty()));
+    let history = file.ancestors().nth(2).unwrap().join("history.txt");
+    assert_eq!(fs::read_to_string(history).unwrap(), "");
+    let returned = view.read_with(cx, |app, _| app.returned).unwrap();
+    assert_eq!((returned.back, returned.left), (1, 0));
+    assert!(!on_screen(cx, "undo-trash"));
+    assert!(!on_screen(cx, "open-trash"));
+    click(cx, "done");
+    assert_eq!(screen(&view, cx), Screen::LargeFiles);
+    assert!(on_screen(cx, "large-old-installer.dmg"));
+
+    click(cx, "large-old-installer.dmg");
+    click(cx, "large-trash");
+    click(cx, "confirm-sheet");
+    assert!(!file.exists());
+    assert!(on_screen(cx, "undo-trash"));
+}
+
+#[gpui::test]
+fn undo_never_replaces_a_new_file(cx: &mut TestAppContext) {
+    let (_dir, file, view, mut cx) = trash_installer(cx);
+    let cx = &mut cx;
+    fs::write(&file, "something new").unwrap();
+
+    click(cx, "undo-trash");
+
+    assert_eq!(fs::read_to_string(&file).unwrap(), "something new");
+    let notice = view.read_with(cx, |app, _| app.notice.clone()).unwrap();
+    assert!(notice.contains("Something new is in its place"));
+    fs::remove_file(&file).unwrap();
+    click(cx, "undo-trash");
+    assert_eq!(fs::metadata(&file).unwrap().len(), 2_000_000);
+}
+
+#[gpui::test]
+fn emptying_the_trash_asks_first(cx: &mut TestAppContext) {
+    let (dir, file, view, mut cx) = trash_installer(cx);
+    let cx = &mut cx;
+    let older = dir.path().join("bin/older");
+    fs::write(&older, "older").unwrap();
+
+    click(cx, "empty-trash");
+    assert!(!no_sheet(&view, cx));
+    let all = view.read_with(cx, |app, _| *app.bin_contents.ready().unwrap());
+    assert_eq!(all.unwrap().items, 2);
+    click(cx, "cancel-sheet");
+    assert!(older.exists());
+
+    click(cx, "empty-trash");
+    click(cx, "confirm-empty");
+    assert!(no_sheet(&view, cx));
+    assert_eq!(fs::read_dir(dir.path().join("bin")).unwrap().count(), 0);
+    assert!(!file.exists());
+    for gone in ["undo-trash", "open-trash", "empty-trash"] {
+        assert!(!on_screen(cx, gone));
+    }
+    let done = view.read_with(cx, |app, _| app.snapshot.last_cleanup.clone().unwrap());
+    assert_eq!(done.deleted, done.freed);
+}
+
+#[gpui::test]
+fn without_access_only_our_files_are_deleted(cx: &mut TestAppContext) {
+    let (dir, _file, view, mut cx) = trash_installer(cx);
+    let cx = &mut cx;
+    let older = dir.path().join("bin/older");
+    fs::write(&older, "older").unwrap();
+    view.update(cx, |app, _| {
+        app.bin = Bin {
+            look: |_| None,
+            empty: |_| panic!("emptied a Trash it can't read"),
+            ..FAKE
+        }
+    });
+
+    click(cx, "empty-trash");
+    click(cx, "confirm-empty");
+
+    assert!(older.exists());
+    assert_eq!(fs::read_dir(dir.path().join("bin")).unwrap().count(), 1);
+    assert!(!on_screen(cx, "undo-trash"));
+}
+
+#[gpui::test]
+fn demo_undo_and_empty_touch_nothing(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    let (view, cx) = open_demo(cx, &home, Screen::LargeFiles);
+    let count = |view: &Entity<CleanerApp>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |app, _| app.large_source().unwrap().len())
+    };
+    let all = count(&view, cx);
+    for button in ["undo-trash", "empty-trash"] {
+        click(cx, "large-select-all");
+        click(cx, "large-trash");
+        click(cx, "confirm-sheet");
+        assert_eq!(count(&view, cx), 0);
+        click(cx, button);
+        if button == "empty-trash" {
+            click(cx, "confirm-empty");
+            assert!(!on_screen(cx, "undo-trash"));
+        } else {
+            assert_eq!(count(&view, cx), all);
+        }
+        click(cx, "done");
+    }
+    assert_eq!(screen(&view, cx), Screen::LargeFiles);
+}
+
+fn backdate(path: &Path, days: u64) {
+    if path.is_dir() {
+        for entry in fs::read_dir(path).unwrap().flatten() {
+            backdate(&entry.path(), days);
+        }
+    }
+    let at = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+    fs::File::open(path).unwrap().set_modified(at).unwrap();
+}
+
+fn old_project(home: &Path, name: &str, days: u64) -> PathBuf {
+    let root = home.join("code").join(name);
+    write(&root.join("package.json"), 50, 1);
+    write(&root.join("index.js"), 80, 2);
+    write(&root.join("node_modules/pad/index.js"), 30_000, 3);
+    write(&root.join("packages/a/package.json"), 50, 4);
+    write(
+        &root.join("packages/a/node_modules/pad/index.js"),
+        30_000,
+        5,
+    );
+    backdate(&root, days);
+    root
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn old_projects_wait_for_a_tick_and_can_come_back(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    let cache = home.join("Library/Caches/com.test.browser/cache.bin");
+    write(&cache, 40_000, 1);
+    let old = old_project(&home, "old-shop", 200);
+    let new = old_project(&home, "new-shop", 10);
+    let (view, cx) = open(cx, &home, Screen::SmartCleanup);
+
+    let entries = view.read_with(cx, |app, _| {
+        app.junk
+            .ready()
+            .unwrap()
+            .iter()
+            .find(|g| g.kind == JunkKind::OldProjects)
+            .unwrap()
+            .entries
+            .len()
+    });
+    assert_eq!(entries, 1);
+    click(cx, "clean-junk");
+    assert!(!cache.exists());
+    assert!(old.join("node_modules").exists());
+
+    click(cx, "done");
+    view.update(cx, |app, cx| app.navigate(Screen::SmartCleanup, cx));
+    settle(cx);
+    click(cx, format!("junk-{:?}", JunkKind::OldProjects));
+    click(cx, "clean-junk");
+    assert!(!old.join("node_modules").exists());
+    assert!(!old.join("packages/a/node_modules").exists());
+    assert!(old.join("index.js").exists() && old.join("packages/a/package.json").exists());
+    assert!(new.join("node_modules").exists());
+
+    click(cx, "undo-trash");
+    assert!(old.join("node_modules/pad/index.js").exists());
+    assert!(old.join("packages/a/node_modules/pad/index.js").exists());
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_skipped_folder_inside_a_project_keeps_it_off_the_list(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    let old = old_project(&home, "old-shop", 200);
+    fs::write(
+        home.join("settings.txt"),
+        format!("exclude={}\n", old.join("packages/a").display()),
+    )
+    .unwrap();
+    let (view, cx) = open(cx, &home, Screen::SmartCleanup);
+    assert!(view.read_with(cx, |app, _| {
+        !app.settings.excluded.is_empty() && app.junk.ready().unwrap().is_empty()
+    }));
+}
+
+#[gpui::test]
+fn unused_apps_can_be_shown_alone(cx: &mut TestAppContext) {
+    let (_dir, home) = home();
+    let (view, cx) = open_demo(cx, &home, Screen::Applications);
+    let names = |cx: &mut VisualTestContext| -> Vec<String> {
+        view.read_with(cx, |app, _| {
+            app.visible_apps().iter().map(|a| a.name.clone()).collect()
+        })
+    };
+    let all = names(cx).len();
+    click(cx, "apps-unused");
+    let unused = names(cx);
+    assert!(!unused.is_empty() && unused.len() < all);
+    assert_eq!(unused.len(), view.read_with(cx, |app, _| app.unused_apps()));
+    click(cx, "app-sort");
+    click(cx, "app-sort-2");
+    assert!(matches!(names(cx)[0].as_str(), "Zoom" | "Steam"));
+    click(cx, "apps-all");
+    assert_eq!(names(cx).len(), all);
 }

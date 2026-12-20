@@ -1,3 +1,4 @@
+pub(crate) mod after;
 mod apps;
 mod browse;
 mod caption;
@@ -10,25 +11,27 @@ mod flow_tests;
 mod jobs;
 mod large;
 mod maintenance;
+pub(crate) mod purge;
 mod scanning;
 mod settings;
 mod sheet;
 mod sidebar;
 mod staging;
 mod startup;
+pub(crate) mod updates;
 
 use gpui::prelude::FluentBuilder;
 
 use std::time::Duration;
 
 use std::collections::HashSet;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use std::sync::Arc;
 
 use cleaner_core::access::{self, Access};
 use cleaner_core::apps::InstalledApp;
+use cleaner_core::bin::{Bin, Contents};
 use cleaner_core::duplicates::DuplicateGroup;
 use cleaner_core::junk::{JunkGroup, JunkKind};
 use cleaner_core::scan::Locations;
@@ -49,11 +52,13 @@ use gpui::{
 pub(crate) use jobs::Load;
 pub(crate) use large::LargeSort;
 pub(crate) use scanning::ScanState;
-pub(crate) use sheet::{Sheet, all_permanent};
+pub(crate) use sheet::{Sheet, all_permanent, mixed_fate};
 pub(crate) use startup::StartupSort;
 
 use crate::components::Icon;
 use crate::theme::{ActiveTheme, Mode, Platform, Theme};
+
+pub(crate) use cleaner_core::update::REPOSITORY;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -144,15 +149,14 @@ impl Screen {
     }
 }
 
-pub(crate) type Remover = fn(&Path) -> io::Result<()>;
-
 pub(crate) struct Setup {
     pub locations: Option<Locations>,
     pub demo: bool,
     pub screen: Screen,
     pub settings_path: Option<PathBuf>,
     pub forced_mode: Option<Mode>,
-    pub remover: Remover,
+    pub bin: Bin,
+    pub updates: updates::Updates,
 }
 
 impl Setup {
@@ -170,7 +174,12 @@ impl Setup {
                 Ok("dark") => Some(Mode::Dark),
                 _ => None,
             },
-            remover: cleaner_core::trash::move_to_trash,
+            bin: Bin::system(),
+            updates: updates::Updates::new(
+                cleaner_core::update::Source::current(),
+                cleaner_core::update::installed_at(),
+                cleaner_core::update::work_dir(),
+            ),
         }
     }
 }
@@ -209,6 +218,7 @@ pub struct CleanerApp {
     pub(crate) app_ticked: HashSet<PathBuf>,
     pub(crate) app_query: String,
     pub(crate) app_sort: AppSort,
+    pub(crate) app_unused: bool,
     pub(crate) search_focus: FocusHandle,
     pub(crate) startup_focus: FocusHandle,
     pub(crate) startup_query: String,
@@ -218,8 +228,13 @@ pub struct CleanerApp {
     pub(crate) item_menu: Option<browse::ItemMenu>,
     pub(crate) startup: Load<Vec<StartupItem>>,
     pub(crate) quiet_trash: bool,
-    pub(crate) remover: Remover,
+    pub(crate) bin: Bin,
+    pub(crate) bin_contents: Load<Option<Contents>>,
+    pub(crate) undo: Option<after::Undo>,
+    pub(crate) returned: Option<after::Returned>,
+    pub(crate) settling: Option<after::Settling>,
     pub(crate) trashing: Option<Task<()>>,
+    pub(crate) purge: Option<purge::Purge>,
     pub(crate) cleaning: Option<cleaning::Cleaning>,
     pub(crate) viewport: gpui::Size<gpui::Pixels>,
     pub(crate) content_scroll: gpui::ScrollHandle,
@@ -233,6 +248,7 @@ pub struct CleanerApp {
     pub(crate) history: Vec<cleaner_core::history::Entry>,
     pub(crate) usage: Vec<cleaner_core::usage::Sample>,
     pub(crate) sheet: Option<Sheet>,
+    pub(crate) updates: updates::Updates,
     pub(crate) quick_pending: bool,
     follow_system: bool,
     _appearance: Subscription,
@@ -264,6 +280,8 @@ impl CleanerApp {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.refresh_access(cx);
+            } else {
+                this.release_purge(false, cx);
             }
             cx.notify();
         });
@@ -347,7 +365,7 @@ impl CleanerApp {
             }),
             demo: demo_mode,
             junk: Load::Idle,
-            junk_off: HashSet::new(),
+            junk_off: HashSet::from([JunkKind::OldProjects]),
             junk_open: HashSet::new(),
             junk_skip: HashSet::new(),
             large_selected: HashSet::new(),
@@ -367,6 +385,7 @@ impl CleanerApp {
             app_ticked: HashSet::new(),
             app_query: String::new(),
             app_sort: AppSort::Size,
+            app_unused: false,
             search_focus: cx.focus_handle(),
             startup_focus: cx.focus_handle(),
             startup_query: String::new(),
@@ -376,8 +395,16 @@ impl CleanerApp {
             item_menu: None,
             startup: Load::Idle,
             quiet_trash: false,
-            remover: setup.remover,
+            bin: setup.bin,
+            bin_contents: Load::Idle,
+            undo: (demo_mode && setup.screen == Screen::CleanupComplete).then(|| after::Undo {
+                items: demo::trashed(),
+                before: after::Before::default(),
+            }),
+            returned: None,
+            settling: None,
             trashing: None,
+            purge: None,
             cleaning: None,
             viewport: gpui::size(px(1240.0), px(765.0)),
             content_scroll: gpui::ScrollHandle::new(),
@@ -385,6 +412,7 @@ impl CleanerApp {
             notice: None,
             follow_system: forced_mode.is_none() && saved_mode.is_none(),
             sheet: None,
+            updates: setup.updates,
             quick_pending: false,
             history: if demo_mode {
                 demo::history()
@@ -404,6 +432,14 @@ impl CleanerApp {
             app.start_scan(cx);
         }
         app.prepare(app.screen, cx);
+        if let Some(place) = app.updates.place.clone() {
+            cx.background_executor()
+                .spawn(async move { cleaner_core::update::sweep(&place) })
+                .detach();
+        }
+        if app.settings.auto_update {
+            app.look_for_updates(cx);
+        }
         if let Some(path) = std::env::var_os("CLEANER_BROWSE") {
             app.browse(path.into(), cx);
         }
@@ -429,6 +465,16 @@ impl CleanerApp {
             Screen::Overview | Screen::SmartCleanup | Screen::CleanupComplete => Screen::Overview,
             other => other,
         }
+    }
+
+    pub(crate) fn open_settings(&mut self, cx: &mut Context<Self>) {
+        if self.cleaning.is_some() {
+            return;
+        }
+        self.sheet = None;
+        self.menu_open = None;
+        self.navigate(Screen::Settings, cx);
+        cx.notify();
     }
 
     pub(crate) fn navigate(&mut self, screen: Screen, cx: &mut Context<Self>) {

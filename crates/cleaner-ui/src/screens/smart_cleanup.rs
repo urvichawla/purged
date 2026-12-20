@@ -1,5 +1,5 @@
 use cleaner_core::junk::{self, JunkGroup, JunkKind};
-use cleaner_core::units::format_bytes;
+use cleaner_core::units::{format_ago, format_bytes};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -19,6 +19,7 @@ fn glyph(kind: JunkKind) -> Icon {
         JunkKind::Logs => Icon::Clock,
         JunkKind::BuildFiles => Icon::Settings,
         JunkKind::DevCaches => Icon::Apps,
+        JunkKind::OldProjects => Icon::Folder,
         JunkKind::TempFiles => Icon::Trash,
         JunkKind::BrowserCaches => Icon::Globe,
         JunkKind::SystemCaches => Icon::Monitor,
@@ -36,7 +37,7 @@ impl CleanerApp {
                 theme,
                 spinner("junk-spinner", 34.0, p.text, cx),
                 "Looking for junk…",
-                "Checking caches, logs and build files.",
+                "Checking caches, logs and old projects.",
             )
             .into_any_element(),
             Load::Ready(groups) if groups.is_empty() => status_card(
@@ -77,6 +78,8 @@ impl CleanerApp {
         let all_on = picked_items == total_items;
         let fate = if crate::app::all_permanent(&targets) {
             "deleted for good"
+        } else if crate::app::mixed_fate(&targets) {
+            "old projects go to the Recycle Bin, the rest is deleted"
         } else {
             crate::words::local("moved to the Trash")
         };
@@ -247,7 +250,7 @@ impl CleanerApp {
                                 .child(preview),
                         )
                     })
-                    .when(kind.is_developer(), |d| {
+                    .when(kind.is_developer() && kind != JunkKind::OldProjects, |d| {
                         d.child(
                             div()
                                 .pt(px(2.0))
@@ -273,7 +276,7 @@ impl CleanerApp {
                             .font_weight(weight::NUMBER)
                             .text_color(theme.palette.heading)
                             .when(picked == 0, |d| d.text_color(p.text_faint))
-                            .child(format_bytes(if picked == count {
+                            .child(format_bytes(if picked == count || picked == 0 {
                                 group.bytes
                             } else {
                                 picked_bytes
@@ -358,6 +361,12 @@ impl CleanerApp {
                             .parent()
                             .map(|d| d.display().to_string())
                             .unwrap_or_default();
+                        let location = match entry.touched.and_then(|at| at.elapsed().ok()) {
+                            Some(idle) => {
+                                format!("Last touched {} · {location}", format_ago(idle))
+                            }
+                            None => location,
+                        };
                         let selector = format!("junk-entry-{}", entry.path.display());
                         div()
                             .id(gpui::SharedString::from(selector.clone()))

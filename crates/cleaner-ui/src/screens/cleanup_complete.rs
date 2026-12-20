@@ -7,6 +7,7 @@ use gpui::{
     prelude::*, px,
 };
 
+use crate::app::after::Settling;
 use crate::app::{CleanerApp, Screen};
 use crate::components::{Icon, icon};
 use crate::theme::{Mode, Theme, font, weight};
@@ -16,7 +17,10 @@ pub(crate) const BADGE_ASPECT: f32 = 300.0 / 360.0;
 pub(crate) const LEFT_WIDTH: f32 = 500.0;
 pub(crate) const RIGHT_WIDTH: f32 = 430.0;
 pub(crate) const COLUMN_GAP: f32 = 64.0;
-pub(crate) const BUTTON_HEIGHT: f32 = 52.0;
+const BUTTON_HEIGHT: f32 = 52.0;
+const SMALL_HEIGHT: f32 = 38.0;
+const ROW_GAP: f32 = 14.0;
+pub(crate) const ACTIONS_HEIGHT: f32 = BUTTON_HEIGHT + ROW_GAP + SMALL_HEIGHT;
 pub(crate) const BUTTON_GAP: f32 = 28.0;
 const SHOWN_GROUPS: usize = 5;
 
@@ -159,29 +163,107 @@ impl CleanerApp {
             Screen::Overview => "Back to Dashboard".into(),
             other => format!("Back to {}", other.title()).into(),
         };
+        let busy = self.is_trashing();
+        let returned = self.returned;
+        let in_trash = !all_deleted && returned.is_none_or(|r| r.left > 0);
+        let small = move |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .h(z(SMALL_HEIGHT))
+                .px(z(16.0))
+                .flex()
+                .items_center()
+                .rounded(z(10.0))
+                .bg(white.opacity(0.09))
+                .text_size(z(font::BODY))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(white.opacity(0.85))
+                .when(busy, |d| d.opacity(0.5))
+                .when(!busy, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.bg(white.opacity(0.18)).text_color(white))
+                })
+                .child(label)
+        };
+        let can_undo = returned.is_none() && self.undo.is_some();
+        let undo_label = match self.settling {
+            Some(Settling::PuttingBack(_)) => "Putting Back…",
+            _ => "Undo",
+        };
+        let empty_label = match self.settling {
+            Some(Settling::Emptying(_)) => "Emptying…",
+            _ => crate::words::local("Empty Trash"),
+        };
         let buttons = div()
+            .h(z(ACTIONS_HEIGHT))
             .flex()
-            .gap(z(14.0))
-            .when(!all_deleted, |d| {
-                d.child(
-                    pill(
-                        "open-trash",
-                        crate::words::local("Open Trash").into(),
-                        false,
-                    )
-                    .on_click(cx.listener(|this, _, _, _| {
-                        if let Some(home) = this.locations.as_ref().map(|l| l.home.clone()) {
-                            let _ = cleaner_core::trash::open_trash(&home);
-                        }
-                    })),
-                )
-            })
+            .flex_col()
+            .items_center()
+            .gap(z(ROW_GAP))
             .child(
-                pill("done", back_label, true).on_click(cx.listener(|this, _, _, cx| {
-                    let target = this.return_target();
-                    this.navigate(target, cx)
-                })),
-            );
+                div()
+                    .flex()
+                    .gap(z(14.0))
+                    .when(can_undo, |d| {
+                        d.child(
+                            pill("undo-trash", undo_label.into(), false)
+                                .when(busy, |d| d.opacity(0.5))
+                                .on_click(cx.listener(|this, _, _, cx| this.undo_trash(cx))),
+                        )
+                    })
+                    .child(pill("done", back_label, true).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let target = this.return_target();
+                            this.navigate(target, cx)
+                        },
+                    ))),
+            )
+            .when(in_trash, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .gap(z(8.0))
+                        .child(
+                            small("open-trash", crate::words::local("Open Trash")).on_click(
+                                cx.listener(|this, _, _, _| {
+                                    if let Some(home) =
+                                        this.locations.as_ref().map(|l| l.home.clone())
+                                    {
+                                        let _ = cleaner_core::trash::open_trash(&home);
+                                    }
+                                }),
+                            ),
+                        )
+                        .when(returned.is_none(), |d| {
+                            d.child(
+                                small("empty-trash", empty_label)
+                                    .on_click(cx.listener(|this, _, _, cx| this.ask_empty(cx))),
+                            )
+                        }),
+                )
+            });
+        let heading = match returned {
+            Some(returned) if returned.left == 0 => "All Put Back",
+            Some(_) => "Partly Put Back",
+            None => "Cleanup Complete!",
+        };
+        let summary_line = match returned {
+            Some(returned) => returned.headline(),
+            None => format!("You've cleared {} of space.", format_bytes(summary.freed)),
+        };
+        let note: gpui::SharedString = match (returned, self.notice.clone()) {
+            (Some(returned), _) => returned.rest().unwrap_or_default().into(),
+            (None, Some(notice)) => notice,
+            (None, None) if all_deleted => "Deleted for good, so the space is free now.".into(),
+            (None, None) if summary.deleted > 0 => crate::words::local(
+                "Some of it is in the Trash. Empty it to get all the space back.",
+            )
+            .into(),
+            (None, None) => {
+                crate::words::local("It's in the Trash. Empty it to get the space back.").into()
+            }
+        };
 
         let left = div()
             .w(z(LEFT_WIDTH))
@@ -195,32 +277,22 @@ impl CleanerApp {
                     .pt(z(12.0))
                     .text_size(z(font::HERO))
                     .font_weight(weight::NUMBER)
-                    .child("Cleanup Complete!"),
+                    .child(heading),
             )
             .child(
                 div()
                     .pt(z(8.0))
                     .text_size(z(font::SECTION))
                     .text_color(white.opacity(0.92))
-                    .child(format!(
-                        "You've cleared {} of space.",
-                        format_bytes(summary.freed)
-                    )),
+                    .child(summary_line),
             )
             .child(
                 div()
                     .pt(z(4.0))
                     .text_size(z(font::DETAIL))
                     .text_color(white.opacity(0.7))
-                    .child(if all_deleted {
-                        "Deleted for good, so the space is free now."
-                    } else if summary.deleted > 0 {
-                        crate::words::local(
-                            "Some of it is in the Trash. Empty it to get all the space back.",
-                        )
-                    } else {
-                        crate::words::local("It's in the Trash. Empty it to get the space back.")
-                    }),
+                    .text_center()
+                    .child(note),
             )
             .child(div().pt(z(BUTTON_GAP)).child(buttons));
 
@@ -310,7 +382,7 @@ impl CleanerApp {
                     .gap(z(COLUMN_GAP))
                     .p(z(40.0))
                     .child(left)
-                    .child(right),
+                    .when(returned.is_none(), |d| d.child(right)),
             )
             .into_any_element()
     }

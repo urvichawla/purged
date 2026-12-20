@@ -167,11 +167,13 @@ impl CleanerApp {
     }
 
     pub(crate) fn trash_large(&mut self, cx: &mut Context<Self>) {
-        let Some(files) = self.large_source() else {
-            return;
-        };
-        let targets: Vec<Target> = files
-            .iter()
+        self.trash(self.large_targets(), cx);
+    }
+
+    pub(crate) fn large_targets(&self) -> Vec<Target> {
+        self.large_source()
+            .into_iter()
+            .flatten()
             .filter(|f| self.large_selected.contains(&f.path))
             .map(|f| Target {
                 path: f.path.clone(),
@@ -179,7 +181,6 @@ impl CleanerApp {
                 group: "Large files",
                 removal: cleaner_core::trash::Removal::Trash,
             })
-            .collect();
-        self.trash(targets, cx);
+            .collect()
     }
 }

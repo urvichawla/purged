@@ -3,6 +3,7 @@ use std::time::{Duration, SystemTime};
 use crate::apps::{InstalledApp, Leftover};
 use crate::duplicates::{Copy, DuplicateGroup};
 use crate::junk::{JunkEntry, JunkGroup, JunkKind};
+use crate::last_used::LastUsed;
 use crate::scan::LargeFile;
 use crate::startup::StartupItem;
 use crate::{
@@ -241,6 +242,55 @@ pub fn snapshot(disk: Option<DiskUsage>) -> Snapshot {
     snapshot
 }
 
+pub fn trashed() -> Vec<crate::bin::Moved> {
+    ["App caches", "Temp files", "Large files", "Log files"]
+        .iter()
+        .map(|name| crate::bin::Moved {
+            from: std::path::Path::new("/demo").join(name),
+            held: None,
+            bytes: 2_175 * MB,
+            files: 3_120,
+        })
+        .collect()
+}
+
+fn last_opened(name: &str) -> Option<LastUsed> {
+    let days = match name {
+        "Zoom" | "Steam" => 410,
+        "Docker" => 260,
+        "Notion" | "7-Zip 24.08 (x64)" => 215,
+        _ => name.len() as u64,
+    };
+    Some(LastUsed {
+        at: SystemTime::now().checked_sub(Duration::from_secs(days * 86_400))?,
+        seen_opening: name != "Docker",
+    })
+}
+
+fn old_projects() -> JunkGroup {
+    let entries: Vec<JunkEntry> = [
+        ("shop-website", "node_modules", 1_240 * MB, 210),
+        ("photo-sorter", "target", 3_800 * MB, 320),
+        ("weather-app", "node_modules", 690 * MB, 140),
+        ("hackathon-2025", "node_modules", 410 * MB, 430),
+        ("photo-sorter", "node_modules", 180 * MB, 320),
+    ]
+    .into_iter()
+    .map(|(project, folder, bytes, days)| JunkEntry {
+        name: project.into(),
+        path: home().join("code").join(project).join(folder),
+        extra: Vec::new(),
+        bytes,
+        touched: SystemTime::now().checked_sub(Duration::from_secs(days * 86_400)),
+    })
+    .collect();
+    JunkGroup {
+        kind: JunkKind::OldProjects,
+        bytes: entries.iter().map(|e| e.bytes).sum(),
+        entries,
+    }
+}
+
 fn junk_group(kind: JunkKind, entries: &[(&str, &str, u64)]) -> JunkGroup {
     let entries: Vec<JunkEntry> = entries
         .iter()
@@ -256,6 +306,7 @@ fn junk_group(kind: JunkKind, entries: &[(&str, &str, u64)]) -> JunkGroup {
                 path,
                 extra: Vec::new(),
                 bytes: *bytes,
+                touched: None,
             }
         })
         .collect();
@@ -386,6 +437,7 @@ pub fn installed_apps() -> Vec<InstalledApp> {
         let path = std::path::PathBuf::from(format!("/Applications/{name}.app"));
         InstalledApp {
             icon: crate::icons::icon_for(&path),
+            last_used: last_opened(name),
             name: name.into(),
             bundle_id: Some(id.into()),
             path,
@@ -399,7 +451,7 @@ pub fn installed_apps() -> Vec<InstalledApp> {
                 .collect(),
             uninstaller: None,
             installed: SystemTime::now()
-                .checked_sub(Duration::from_secs((40 + name.len() as u64 * 23) * 86_400)),
+                .checked_sub(Duration::from_secs((440 + name.len() as u64 * 23) * 86_400)),
             kind: crate::apps::AppKind::Bundle,
             note: None,
         }
@@ -464,6 +516,7 @@ pub fn installed_apps_windows() -> Vec<InstalledApp> {
     .into_iter()
     .map(|(name, publisher, path, bytes, left, note)| InstalledApp {
         icon: None,
+        last_used: last_opened(name),
         name: name.into(),
         bundle_id: Some(publisher.into()),
         path: path.into(),
@@ -477,13 +530,14 @@ pub fn installed_apps_windows() -> Vec<InstalledApp> {
             .collect(),
         uninstaller: Some(format!("\"{path}\\uninstall.exe\"")),
         installed: SystemTime::now()
-            .checked_sub(Duration::from_secs((30 + name.len() as u64 * 17) * 86_400)),
+            .checked_sub(Duration::from_secs((430 + name.len() as u64 * 17) * 86_400)),
         kind: AppKind::Program { key: key(name) },
         note,
     })
     .collect();
     apps.push(InstalledApp {
         icon: None,
+        last_used: last_opened("WhatsApp"),
         name: "WhatsApp".into(),
         bundle_id: Some("WhatsApp Inc.".into()),
         path:
@@ -696,6 +750,7 @@ pub fn usage(used: u64) -> Vec<crate::usage::Sample> {
 
 pub fn junk_windows() -> Vec<JunkGroup> {
     let mut groups = vec![
+        old_projects(),
         junk_group(
             JunkKind::BrowserCaches,
             &[
@@ -768,6 +823,7 @@ pub fn junk_windows() -> Vec<JunkGroup> {
 
 pub fn junk() -> Vec<JunkGroup> {
     vec![
+        old_projects(),
         junk_group(
             JunkKind::AppCaches,
             &[

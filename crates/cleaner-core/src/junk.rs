@@ -1,9 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use rayon::prelude::*;
 
 use crate::fsize::size_of;
+use crate::projects;
 use crate::trash::{Removal, Target};
 
 const ENTRY_FLOOR: u64 = 1;
@@ -18,12 +20,13 @@ pub enum JunkKind {
     CrashReports,
     BuildFiles,
     DevCaches,
+    OldProjects,
     TempFiles,
     RecycleBin,
 }
 
 impl JunkKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::AppCaches,
         Self::BrowserCaches,
         Self::SystemCaches,
@@ -31,6 +34,7 @@ impl JunkKind {
         Self::CrashReports,
         Self::BuildFiles,
         Self::DevCaches,
+        Self::OldProjects,
         Self::TempFiles,
         Self::RecycleBin,
     ];
@@ -44,6 +48,7 @@ impl JunkKind {
             Self::CrashReports => "Crash reports",
             Self::BuildFiles => "Developer build files",
             Self::DevCaches => "Developer caches",
+            Self::OldProjects => "Old project files",
             Self::TempFiles => "Temporary files",
             Self::RecycleBin => "Recycle Bin",
         }
@@ -62,6 +67,9 @@ impl JunkKind {
             }
             Self::DevCaches => {
                 "Simulator caches, old device files and package downloads. They come back when needed."
+            }
+            Self::OldProjects => {
+                "Packages and builds in projects you haven't touched for 3 months."
             }
             Self::TempFiles => "Leftovers apps forgot to clean up.",
             Self::RecycleBin => "Files you already deleted.",
@@ -94,6 +102,9 @@ impl JunkKind {
             Self::DevCaches => {
                 "Simulator caches, device support files for old iOS versions, and npm or Gradle downloads. They download again when a project needs them."
             }
+            Self::OldProjects => {
+                "The node_modules and Rust target folders only. Your code stays. Run npm install or cargo build to get them back."
+            }
             Self::TempFiles => {
                 "Scratch files apps left behind after they finished. Files still in use are skipped."
             }
@@ -104,7 +115,7 @@ impl JunkKind {
     }
 
     pub fn is_developer(self) -> bool {
-        matches!(self, Self::BuildFiles | Self::DevCaches)
+        matches!(self, Self::BuildFiles | Self::DevCaches | Self::OldProjects)
     }
 
     pub fn is_cache(self) -> bool {
@@ -117,6 +128,7 @@ impl JunkKind {
     pub fn removal(self) -> Removal {
         match self {
             Self::RecycleBin => Removal::EmptyRecycleBin,
+            Self::OldProjects => Removal::Trash,
             _ if cfg!(target_os = "windows") => Removal::Delete,
             _ => Removal::Trash,
         }
@@ -124,6 +136,12 @@ impl JunkKind {
 }
 
 pub fn source(path: &Path) -> &'static str {
+    if path.ends_with("node_modules") {
+        return "node_modules";
+    }
+    if path.ends_with("target") {
+        return "Rust target";
+    }
     let text = path.to_string_lossy();
     let has = |part: &str| text.contains(part);
     if has("DerivedData") {
@@ -158,6 +176,7 @@ enum Shape {
     Folders(String, Vec<PathBuf>),
     FilesStarting(String, &'static str),
     RecycleBin,
+    OldProjects,
 }
 
 #[derive(Clone, Debug)]
@@ -213,11 +232,42 @@ impl Cleanable {
         }
     }
 
+    pub fn old_projects(home: PathBuf) -> Self {
+        Self {
+            kind: JunkKind::OldProjects,
+            path: home,
+            shape: Shape::OldProjects,
+        }
+    }
+
     pub fn scanned_path(&self) -> Option<&PathBuf> {
         matches!(self.shape, Shape::Children | Shape::Whole(_)).then_some(&self.path)
     }
 
-    fn entries(&self) -> Vec<(String, PathBuf, Vec<PathBuf>)> {
+    fn entries(&self) -> Vec<Candidate> {
+        if let Shape::OldProjects = self.shape {
+            return projects::find_old(&self.path, SystemTime::now())
+                .into_iter()
+                .map(|old| Candidate {
+                    name: old.project,
+                    path: old.path,
+                    extra: old.extra,
+                    touched: Some(old.touched),
+                })
+                .collect();
+        }
+        self.named_paths()
+            .into_iter()
+            .map(|(name, path, extra)| Candidate {
+                name,
+                path,
+                extra,
+                touched: None,
+            })
+            .collect()
+    }
+
+    fn named_paths(&self) -> Vec<(String, PathBuf, Vec<PathBuf>)> {
         match &self.shape {
             Shape::Whole(name) if self.path.is_dir() => {
                 vec![(name.clone(), self.path.clone(), Vec::new())]
@@ -245,6 +295,7 @@ impl Cleanable {
                     None => Vec::new(),
                 }
             }
+            Shape::OldProjects => Vec::new(),
             Shape::RecycleBin => vec![("Recycle Bin".into(), self.path.clone(), Vec::new())],
         }
     }
@@ -257,12 +308,20 @@ impl Cleanable {
     }
 }
 
+struct Candidate {
+    name: String,
+    path: PathBuf,
+    extra: Vec<PathBuf>,
+    touched: Option<SystemTime>,
+}
+
 #[derive(Clone, Debug)]
 pub struct JunkEntry {
     pub name: String,
     pub path: PathBuf,
     pub extra: Vec<PathBuf>,
     pub bytes: u64,
+    pub touched: Option<SystemTime>,
 }
 
 #[derive(Clone, Debug)]
@@ -298,18 +357,15 @@ pub fn find(sources: &[Cleanable]) -> Vec<JunkGroup> {
             let mut entries: Vec<JunkEntry> = sources
                 .iter()
                 .filter(|s| s.kind == kind)
-                .flat_map(|s| {
-                    s.entries()
-                        .into_iter()
-                        .map(move |(name, path, extra)| (s, name, path, extra))
-                })
+                .flat_map(|s| s.entries().into_iter().map(move |found| (s, found)))
                 .collect::<Vec<_>>()
                 .into_par_iter()
-                .map(|(source, name, path, extra)| JunkEntry {
-                    name,
-                    bytes: source.measure(&path, &extra),
-                    path,
-                    extra,
+                .map(|(source, found)| JunkEntry {
+                    bytes: source.measure(&found.path, &found.extra),
+                    name: found.name,
+                    path: found.path,
+                    extra: found.extra,
+                    touched: found.touched,
                 })
                 .filter(|e| e.bytes >= ENTRY_FLOOR)
                 .collect();

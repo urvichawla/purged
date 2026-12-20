@@ -9,11 +9,10 @@ use gpui::{
 };
 
 use super::{Menu, Tone, dropdown, notice_banner, page_title, status_pill};
-use crate::app::CleanerApp;
+use crate::app::{CleanerApp, REPOSITORY};
 use crate::components::{Button, Icon, IconButton, glass, icon, slider, switch};
 use crate::theme::{Mode, Theme, accent_color, font, space, weight};
 
-const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const FULL_DISK_ACCESS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 const PREVIEW_HEIGHT: f32 = 84.0;
@@ -631,7 +630,7 @@ impl CleanerApp {
                     k,
                     theme,
                     vec![
-                        info_row(k, theme, Icon::Check, "Data Sent Online", "None"),
+                        info_row(k, theme, Icon::Check, "Internet Use", "Updates only"),
                         info_row(k, theme, Icon::GitHub, "Source Code", "Open source"),
                     ],
                 ))
@@ -664,15 +663,20 @@ impl CleanerApp {
                             .on_click(|_, _, cx| cx.open_url(REPOSITORY))
                     })
                     .child(format!(
-                        "{version} · open source · nothing leaves this computer"
+                        "{version} · open source · your files never leave this computer"
                     )),
             );
 
-        let updates = (!REPOSITORY.is_empty()).then(|| {
-            Button::new("check-updates", "Check for Updates")
-                .trailing(Icon::Reveal)
-                .on_click(|_, _, cx| cx.open_url(&format!("{REPOSITORY}/releases")))
-        });
+        let updates = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(z(18.0))
+            .child(self.auto_update_box("auto-update", theme, cx))
+            .child(
+                Button::new("check-updates", self.updates.button_label())
+                    .on_click(cx.listener(|this, _, _, cx| this.show_updates(cx))),
+            );
 
         div()
             .size_full()
@@ -686,7 +690,7 @@ impl CleanerApp {
                     "Settings",
                     "Customize Purged to work the way you like.",
                 )
-                .children(updates),
+                .child(updates),
             )
             .when_some(self.notice.clone(), |d, message| {
                 d.child(notice_banner(theme, message, cx))

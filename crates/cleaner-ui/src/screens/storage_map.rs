@@ -9,7 +9,7 @@ use gpui::{
 };
 
 use super::{Menu, dropdown, notice_banner, page_title};
-use crate::app::CleanerApp;
+use crate::app::{CleanerApp, Screen};
 use crate::components::{Button, Icon, donut, glass, icon, letter_badge};
 use crate::theme::{Mode, Platform, Theme, font, space, weight};
 
@@ -842,6 +842,7 @@ impl CleanerApp {
         let demo = self.demo;
         let location = category.path.clone().filter(|l| demo || l.exists());
         let browsable = category.kind != CategoryKind::Applications;
+        let everything = location.clone();
 
         glass(theme)
             .flex()
@@ -909,9 +910,21 @@ impl CleanerApp {
                         let path = item.path.clone();
                         let bytes = item.bytes;
                         let drill = browsable && path.as_ref().is_some_and(|p| demo || p.is_dir());
+                        let rest = everything.clone().filter(|_| path.is_none());
+                        let opens = path.is_some() || rest.is_some();
                         div()
                             .id(("category-item", i))
                             .debug_selector(move || format!("category-item-{}", i))
+                            .when_some(rest, |row, folder| {
+                                row.cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if browsable {
+                                            this.browse(folder.clone(), cx);
+                                        } else {
+                                            this.navigate(Screen::Applications, cx);
+                                        }
+                                    }))
+                            })
                             .when_some(path, |row, path| {
                                 let menu_path = path.clone();
                                 row.cursor_pointer()
@@ -941,7 +954,7 @@ impl CleanerApp {
                             .gap(px(14.0))
                             .px(px(6.0))
                             .rounded(m.radius_control)
-                            .hover(move |s| s.bg(p.control))
+                            .when(opens, |row| row.hover(move |s| s.bg(p.control)))
                             .child(item_icon(theme, item))
                             .child(
                                 div()
@@ -956,11 +969,13 @@ impl CleanerApp {
                                     .text_size(px(font::LABEL))
                                     .child(format_bytes(item.bytes)),
                             )
-                            .child(
-                                icon(Icon::ChevronRight)
-                                    .size(px(15.0))
-                                    .text_color(p.text_faint),
-                            )
+                            .when(opens, |row| {
+                                row.child(
+                                    icon(Icon::ChevronRight)
+                                        .size(px(15.0))
+                                        .text_color(p.text_faint),
+                                )
+                            })
                     })),
             )
     }

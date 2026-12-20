@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rayon::prelude::*;
 
 use crate::fsize::size_of;
+use crate::last_used::LastUsed;
 use crate::trash::Target;
 
 const LIBRARY_DIRS: &[&str] = &[
@@ -141,6 +142,7 @@ pub struct InstalledApp {
     pub leftovers: Vec<Leftover>,
     pub uninstaller: Option<String>,
     pub installed: Option<SystemTime>,
+    pub last_used: Option<LastUsed>,
     pub kind: AppKind,
     pub note: Option<&'static str>,
 }
@@ -198,10 +200,13 @@ impl InstalledApp {
 }
 
 pub fn find(app_dirs: &[PathBuf], library: &Path) -> Vec<InstalledApp> {
-    if cfg!(target_os = "windows") {
-        return find_windows(library);
-    }
-    find_bundles(app_dirs, library)
+    let mut apps = if cfg!(target_os = "windows") {
+        find_windows(library)
+    } else {
+        find_bundles(app_dirs, library)
+    };
+    crate::last_used::fill(&mut apps);
+    apps
 }
 
 const UNINSTALL_KEYS: &[&str] = &[
@@ -290,6 +295,7 @@ fn app_from_entry(key: &str, values: &[(String, String)]) -> Option<InstalledApp
         leftovers: Vec::new(),
         uninstaller: Some(uninstaller),
         installed: get("InstallDate").and_then(|d| parse_install_date(&d)),
+        last_used: None,
         kind: AppKind::Program { key: key.into() },
     })
 }
@@ -359,6 +365,7 @@ pub fn parse_store(text: &str) -> Vec<InstalledApp> {
                 leftovers: Vec::new(),
                 uninstaller: None,
                 installed: None,
+                last_used: None,
                 kind: AppKind::Store {
                     package: package.into(),
                     family: family.into(),
@@ -736,6 +743,7 @@ fn find_bundles(app_dirs: &[PathBuf], library: &Path) -> Vec<InstalledApp> {
                 bundle_id,
                 path,
                 installed,
+                last_used: None,
                 leftovers,
                 uninstaller: None,
                 kind: AppKind::Bundle,
@@ -862,6 +870,7 @@ Evil.App\tEvil'; Remove-Item C:\\\tEvil_x\tC:\\y\tCN=Evil\r\n";
             leftovers: Vec::new(),
             uninstaller: Some("u.exe".into()),
             installed: None,
+            last_used: None,
             kind: AppKind::Program { key: "x".into() },
             note: None,
         };

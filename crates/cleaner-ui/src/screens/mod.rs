@@ -7,10 +7,12 @@ mod item_menu;
 mod large_files;
 mod maintenance;
 mod overview;
+mod purge;
 mod settings;
 mod smart_cleanup;
 mod startup;
 mod storage_map;
+mod update;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{

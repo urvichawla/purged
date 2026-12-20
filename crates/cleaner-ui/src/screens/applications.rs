@@ -1,12 +1,14 @@
+use std::time::SystemTime;
+
 use cleaner_core::apps::{AppKind, InstalledApp};
-use cleaner_core::units::{format_bytes, format_date};
+use cleaner_core::units::{format_ago, format_bytes, format_date};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, img, px,
 };
 
-use super::{Menu, dropdown, notice_banner, page_title, status_card};
+use super::{Menu, chip, dropdown, notice_banner, page_title, status_card};
 use crate::app::{AppSort, CleanerApp, Load};
 use crate::components::{
     Button, Icon, IconButton, checkbox, glass, icon, letter_badge, spinner, tip,
@@ -18,6 +20,22 @@ const DETAIL_ICON: f32 = 72.0;
 const SIZE_COLUMN: f32 = 84.0;
 const DETAIL_MIN: f32 = 300.0;
 const SEARCH_WIDTH: f32 = 230.0;
+
+fn installed_label(app: &InstalledApp) -> String {
+    app.installed
+        .map(|at| format!("Installed {}", format_date(at)))
+        .unwrap_or_else(|| "Install date unknown".to_string())
+}
+
+fn idle_label(app: &InstalledApp) -> Option<String> {
+    let idle = format_ago(app.unused_for(SystemTime::now())?);
+    let idle = idle.trim_end_matches(" ago");
+    Some(if app.last_used?.seen_opening {
+        format!("Not opened in {idle}")
+    } else {
+        format!("No activity in {idle}")
+    })
+}
 
 fn app_icon(app: &InstalledApp, size: f32) -> AnyElement {
     match &app.icon {
@@ -90,7 +108,7 @@ impl CleanerApp {
                 id: "app-sort",
                 label: format!("Sort by: {}", self.app_sort.label()),
                 current: self.app_sort,
-                options: [AppSort::Size, AppSort::Name]
+                options: [AppSort::Size, AppSort::Name, AppSort::LastOpened]
                     .into_iter()
                     .map(|s| (s, s.label().to_string()))
                     .collect(),
@@ -230,6 +248,27 @@ impl CleanerApp {
                 )
             });
 
+        let unused = self.unused_apps();
+        let filter = div()
+            .flex()
+            .gap(px(6.0))
+            .child(
+                chip(theme, "All apps", !self.app_unused)
+                    .id("apps-all")
+                    .debug_selector(|| "apps-all".into())
+                    .on_click(cx.listener(|this, _, _, cx| this.show_unused(false, cx))),
+            )
+            .child(
+                chip(
+                    theme,
+                    format!("Not opened in 6 months · {unused}"),
+                    self.app_unused,
+                )
+                .id("apps-unused")
+                .debug_selector(|| "apps-unused".into())
+                .on_click(cx.listener(|this, _, _, cx| this.show_unused(true, cx))),
+            );
+
         let column = |label: &'static str, value: String, strong: bool| {
             div()
                 .w(px(SIZE_COLUMN * k))
@@ -269,10 +308,8 @@ impl CleanerApp {
                 let can_tick = app.kind == AppKind::Bundle;
                 let checked = self.app_ticked.contains(&app.path);
                 let selector = format!("app-{}", app.name);
-                let meta = app
-                    .installed
-                    .map(|at| format!("Installed {}", format_date(at)))
-                    .unwrap_or_else(|| "Install date unknown".to_string());
+                let idle = idle_label(app);
+                let meta = idle.clone().unwrap_or_else(|| installed_label(app));
                 let left = app.leftover_bytes();
                 div()
                     .id(("app-row", i))
@@ -318,7 +355,11 @@ impl CleanerApp {
                             .child(
                                 div()
                                     .text_size(px(font::META))
-                                    .text_color(p.text_muted)
+                                    .text_color(if idle.is_some() {
+                                        theme.warning()
+                                    } else {
+                                        p.text_muted
+                                    })
                                     .truncate()
                                     .child(meta),
                             ),
@@ -339,8 +380,16 @@ impl CleanerApp {
             status_card(
                 theme,
                 icon(Icon::Search).size(px(34.0)).text_color(p.text_faint),
-                "No matches",
-                "Try another name.",
+                if self.app_unused && self.app_query.trim().is_empty() {
+                    "Nothing left here"
+                } else {
+                    "No matches"
+                },
+                if self.app_unused && self.app_query.trim().is_empty() {
+                    "No other app looks unused."
+                } else {
+                    "Try another name."
+                },
             )
             .flex_1()
             .into_any_element()
@@ -363,6 +412,7 @@ impl CleanerApp {
                     .gap(px(8.0 * k))
                     .p(px(14.0 * k))
                     .child(summary)
+                    .when(unused > 0 || self.app_unused, |d| d.child(filter))
                     .child(rows),
             )
             .children(self.shown_app().map(|app| self.app_details(theme, app, cx)))
@@ -415,10 +465,7 @@ impl CleanerApp {
                         .child(format_bytes(bytes)),
                 )
         };
-        let installed = app
-            .installed
-            .map(|at| format!("Installed {}", format_date(at)))
-            .unwrap_or_else(|| "Install date unknown".to_string());
+        let installed = installed_label(app);
         let mut breakdown = boxed().child(line(0, "App", "The app itself.", app.bytes));
         for (i, (kind, bytes)) in app.leftovers_by_kind().into_iter().enumerate() {
             breakdown = breakdown.child(line(i + 1, kind.label(), kind.explain(), bytes));
@@ -546,7 +593,14 @@ impl CleanerApp {
                                     .text_color(p.text_muted)
                                     .truncate()
                                     .child(installed),
-                            ),
+                            )
+                            .children(idle_label(app).map(|idle| {
+                                div()
+                                    .text_size(px(font::META))
+                                    .text_color(theme.warning())
+                                    .truncate()
+                                    .child(idle)
+                            })),
                     ),
             )
             .when(can_reveal, |d| {

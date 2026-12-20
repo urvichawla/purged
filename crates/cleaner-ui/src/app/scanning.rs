@@ -87,7 +87,9 @@ impl CleanerApp {
     fn finish_scan(&mut self, result: Result<ScanSummary, Cancelled>, cx: &mut Context<Self>) {
         self.scan_state = ScanState::Idle;
         if let Ok(summary) = result {
-            if let Some(kind) = summary.default_category() {
+            let keep =
+                self.snapshot.scan.is_some() && summary.category(self.selected_category).is_some();
+            if !keep && let Some(kind) = summary.default_category() {
                 self.selected_category = kind;
             }
             self.snapshot.scan = Some(summary);

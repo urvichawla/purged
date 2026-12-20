@@ -7,3 +7,5 @@ pub fn titlebar() -> TitlebarOptions {
         traffic_light_position: None,
     }
 }
+
+pub fn setup(_: &mut gpui::App) {}

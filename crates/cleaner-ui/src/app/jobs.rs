@@ -7,6 +7,7 @@ use cleaner_core::units::format_bytes;
 use cleaner_core::{CleanupSummary, DiskUsage};
 use gpui::{Context, SharedString, Task};
 
+use super::after::Undo;
 use super::cleaning::demo_trash;
 use super::{CleanerApp, Screen};
 
@@ -50,7 +51,10 @@ impl CleanerApp {
     }
 
     pub(crate) fn is_trashing(&self) -> bool {
-        self.trashing.is_some() || self.cleaning.is_some()
+        self.trashing.is_some()
+            || self.cleaning.is_some()
+            || self.settling.is_some()
+            || self.is_bursting()
     }
 
     pub(crate) fn trash(&mut self, targets: Vec<Target>, cx: &mut Context<Self>) {
@@ -75,6 +79,8 @@ impl CleanerApp {
             let bytes: u64 = targets.iter().map(|t| t.bytes).sum();
             let title = if super::sheet::all_permanent(&targets) {
                 format!("Delete {}?", format_bytes(bytes))
+            } else if super::sheet::mixed_fate(&targets) {
+                format!("Clean {}?", format_bytes(bytes))
             } else {
                 crate::words::local_string(format!("Move {} to the Trash?", format_bytes(bytes)))
             };
@@ -104,7 +110,10 @@ impl CleanerApp {
         };
         let live = Arc::new(Mutex::new(Progress::default()));
         let feed = live.clone();
-        let remover = self.remover;
+        let put = self.bin.put;
+        let before = self.before();
+        self.undo = None;
+        self.returned = None;
         let work_targets = targets.clone();
         let paths: Vec<_> = targets.iter().map(|t| t.path.clone()).collect();
         let permanent = targets.iter().any(|t| t.removal.is_permanent());
@@ -117,14 +126,18 @@ impl CleanerApp {
                     }
                 };
                 match home {
-                    Some(home) if !demo => {
-                        trash::trash_all_with(&work_targets, &home, remover, report)
-                    }
+                    Some(home) if !demo => trash::trash_all_with(&work_targets, &home, put, report),
                     _ => demo_trash(&work_targets, report),
                 }
             },
             move |this, report, cx| {
                 this.trashing = None;
+                if !this.quiet_trash && !report.trashed.is_empty() {
+                    this.undo = Some(Undo {
+                        items: report.trashed.clone(),
+                        before,
+                    });
+                }
                 this.forget_folders();
                 if demo {
                     this.forget(&paths);

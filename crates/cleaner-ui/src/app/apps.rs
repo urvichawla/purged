@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 use cleaner_core::apps::{self, AppKind, InstalledApp, Outcome};
 use cleaner_core::demo;
@@ -20,6 +21,7 @@ pub(crate) struct Removing {
 pub(crate) enum AppSort {
     Size,
     Name,
+    LastOpened,
 }
 
 impl AppSort {
@@ -27,6 +29,7 @@ impl AppSort {
         match self {
             Self::Size => "Size",
             Self::Name => "Name",
+            Self::LastOpened => "Last opened",
         }
     }
 }
@@ -90,18 +93,39 @@ impl CleanerApp {
 
     pub(crate) fn visible_apps(&self) -> Vec<&InstalledApp> {
         let query = self.app_query.trim().to_lowercase();
+        let now = SystemTime::now();
         let mut shown: Vec<&InstalledApp> = self
             .apps
             .ready()
             .into_iter()
             .flatten()
+            .filter(|a| !self.app_unused || a.unused_for(now).is_some())
             .filter(|a| query.is_empty() || a.name.to_lowercase().contains(&query))
             .collect();
         match self.app_sort {
             AppSort::Size => shown.sort_by_key(|a| std::cmp::Reverse(a.total_bytes())),
             AppSort::Name => shown.sort_by_key(|a| a.name.to_lowercase()),
+            AppSort::LastOpened => {
+                shown.sort_by_key(|a| (a.last_used.is_none(), a.last_used.map(|used| used.at)))
+            }
         }
         shown
+    }
+
+    pub(crate) fn unused_apps(&self) -> usize {
+        let now = SystemTime::now();
+        self.apps
+            .ready()
+            .into_iter()
+            .flatten()
+            .filter(|a| a.unused_for(now).is_some())
+            .count()
+    }
+
+    pub(crate) fn show_unused(&mut self, unused: bool, cx: &mut Context<Self>) {
+        self.app_unused = unused;
+        self.app_selected = None;
+        cx.notify();
     }
 
     pub(crate) fn shown_app(&self) -> Option<&InstalledApp> {

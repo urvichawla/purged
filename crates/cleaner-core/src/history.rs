@@ -57,6 +57,21 @@ pub fn load_from(path: &Path) -> Vec<Entry> {
 pub fn record(path: &Path, entries: &mut Vec<Entry>, entry: Entry) -> io::Result<()> {
     entries.insert(0, entry);
     entries.truncate(KEEP);
+    save(path, entries)
+}
+
+pub fn take_off_latest(entries: &mut Vec<Entry>, bytes: u64, files: u64) {
+    let Some(latest) = entries.first_mut() else {
+        return;
+    };
+    latest.bytes = latest.bytes.saturating_sub(bytes);
+    latest.files = latest.files.saturating_sub(files);
+    if latest.bytes == 0 && latest.files == 0 {
+        entries.remove(0);
+    }
+}
+
+pub fn save(path: &Path, entries: &[Entry]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -91,5 +106,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(load_from(&path), [new, old]);
+
+        take_off_latest(&mut entries, 4, 1);
+        assert_eq!((entries[0].bytes, entries[0].files), (5, 2));
+        take_off_latest(&mut entries, 5, 2);
+        save(&path, &entries).unwrap();
+        assert_eq!(load_from(&path), [old]);
     }
 }

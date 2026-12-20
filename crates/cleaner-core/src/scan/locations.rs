@@ -65,6 +65,7 @@ impl Locations {
             ]
             .into_iter()
             .chain(package_caches(&home, home.join(".npm/_cacache")))
+            .chain([Cleanable::old_projects(home.clone())])
             .collect(),
             large_file_threshold: DEFAULT_LARGE_FILE_THRESHOLD,
             home,
@@ -108,6 +109,7 @@ impl Locations {
             cleanable: [clean(JunkKind::AppCaches, home.join(".cache"))]
                 .into_iter()
                 .chain(package_caches(&home, home.join(".npm/_cacache")))
+                .chain([Cleanable::old_projects(home.clone())])
                 .collect(),
             large_file_threshold: DEFAULT_LARGE_FILE_THRESHOLD,
             home,
@@ -254,7 +256,9 @@ fn windows_cleanable(home: &Path, local: &Path) -> Vec<Cleanable> {
     let roaming =
         std::env::var_os("APPDATA").map_or_else(|| home.join("AppData\\Roaming"), PathBuf::from);
     let system_drive = crate::disk::Os::Windows.system_mount();
-    windows_sources(home, local, &roaming, &system_drive)
+    let mut sources = windows_sources(home, local, &roaming, &system_drive);
+    sources.push(Cleanable::old_projects(home.to_path_buf()));
+    sources
 }
 
 #[cfg(any(target_os = "windows", test))]

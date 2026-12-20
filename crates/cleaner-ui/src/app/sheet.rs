@@ -6,7 +6,7 @@ use cleaner_core::units::{format_ago, format_bytes, format_count};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, hsla, px,
+    StatefulInteractiveElement, Styled, div, hsla, img, px,
 };
 
 use super::CleanerApp;
@@ -23,6 +23,10 @@ const QUICK_KINDS: [JunkKind; 5] = [
 
 pub(crate) fn all_permanent(targets: &[Target]) -> bool {
     !targets.is_empty() && targets.iter().all(|t| t.removal.is_permanent())
+}
+
+pub(crate) fn mixed_fate(targets: &[Target]) -> bool {
+    !all_permanent(targets) && targets.iter().any(|t| t.removal.is_permanent())
 }
 
 pub(crate) enum Sheet {
@@ -46,6 +50,9 @@ pub(crate) enum Sheet {
         detail: SharedString,
     },
     History,
+    About,
+    Update,
+    EmptyTrash,
 }
 
 impl CleanerApp {
@@ -64,6 +71,8 @@ impl CleanerApp {
             detail: detail.into(),
             button: if all_permanent(&targets) {
                 "Delete".into()
+            } else if mixed_fate(&targets) {
+                "Clean".into()
             } else {
                 crate::words::local("Move to Trash").into()
             },
@@ -75,6 +84,13 @@ impl CleanerApp {
     pub(crate) fn show_history(&mut self, cx: &mut Context<Self>) {
         self.sheet = Some(Sheet::History);
         cx.notify();
+    }
+
+    pub(crate) fn show_about(&mut self, cx: &mut Context<Self>) {
+        if self.cleaning.is_none() {
+            self.sheet = Some(Sheet::About);
+            cx.notify();
+        }
     }
 
     pub(crate) fn close_sheet(&mut self, cx: &mut Context<Self>) {
@@ -96,6 +112,58 @@ impl CleanerApp {
             self.trash_now(targets, cx);
         }
         cx.notify();
+    }
+
+    fn empty_words(&self) -> (String, String, Option<&'static str>) {
+        let local = |text: String| crate::words::local_string(text);
+        let empty = crate::words::local("Empty Trash");
+        let ours = self.own_items();
+        let things = |n: u64| match n {
+            1 => "1 item".to_string(),
+            n => format!("{} items", format_count(n)),
+        };
+        match self.bin_contents.ready() {
+            None => (
+                local("Empty the Trash?".into()),
+                local("Checking what's in the Trash…".into()),
+                Some(empty),
+            ),
+            Some(Some(all)) => {
+                let more = if all.items > ours.len() as u64 {
+                    " That includes things you put there before."
+                } else {
+                    ""
+                };
+                (
+                    local("Empty the Trash?".into()),
+                    format!(
+                        "{} ({}) will be deleted for good. You can't undo this.{more}",
+                        things(all.items),
+                        format_bytes(all.bytes)
+                    ),
+                    Some(empty),
+                )
+            }
+            Some(None) if ours.iter().any(|m| m.held.is_some()) => {
+                let bytes = ours.iter().map(|m| m.bytes).sum();
+                (
+                    match ours.len() {
+                        1 => "Delete this item for good?".into(),
+                        n => format!("Delete these {} for good?", things(n as u64)),
+                    },
+                    local(format!(
+                        "This frees {}. You can't undo it. Anything else in the Trash stays, because Purged needs Full Disk Access to empty all of it.",
+                        format_bytes(bytes)
+                    )),
+                    Some("Delete"),
+                )
+            }
+            Some(None) => (
+                local("Purged can't empty the Trash".into()),
+                local("Open the Trash and empty it from there.".into()),
+                None,
+            ),
+        }
     }
 
     pub(crate) fn quick_cleanup(&mut self, cx: &mut Context<Self>) {
@@ -270,6 +338,66 @@ impl CleanerApp {
                                     this.start_maintenance(cx)
                                 })),
                         ),
+                ),
+            Sheet::Update => self.update_body(theme, cx),
+            Sheet::EmptyTrash => {
+                let (heading, text, confirm) = self.empty_words();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(title(heading.into()))
+                    .child(detail(text.into()))
+                    .child(
+                        div()
+                            .pt(px(12.0))
+                            .flex()
+                            .justify_end()
+                            .gap(px(10.0))
+                            .child(cancel(if confirm.is_some() { "Cancel" } else { "OK" }))
+                            .when_some(confirm, |d, label| {
+                                d.child(
+                                    Button::new("confirm-empty", label)
+                                        .primary()
+                                        .disabled(self.bin_contents.ready().is_none())
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.empty_trash(cx)),
+                                        ),
+                                )
+                            }),
+                    )
+            }
+            Sheet::About => div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(6.0))
+                .child(img("art/logo.svg").size(px(84.0)).flex_none())
+                .child(
+                    div()
+                        .pt(px(8.0))
+                        .child(title(cleaner_core::APP_NAME.into())),
+                )
+                .child(
+                    div()
+                        .text_size(px(font::DETAIL))
+                        .text_color(p.text_muted)
+                        .child(concat!("Version ", env!("CARGO_PKG_VERSION"))),
+                )
+                .child(detail(
+                    "Free and open source. Your files never leave this computer.".into(),
+                ))
+                .child(
+                    div()
+                        .pt(px(14.0))
+                        .flex()
+                        .gap(px(10.0))
+                        .child(
+                            Button::new("about-github", "GitHub")
+                                .leading(Icon::GitHub)
+                                .on_click(|_, _, cx| cx.open_url(super::REPOSITORY)),
+                        )
+                        .child(cancel("Close")),
                 ),
             Sheet::History => {
                 let now = SystemTime::now();

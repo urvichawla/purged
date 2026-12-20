@@ -30,6 +30,14 @@ pub(crate) fn registry_entries(_path: &str) -> Vec<(String, Vec<(String, String)
     Vec::new()
 }
 
+pub(crate) fn registry_subkeys(_path: &str) -> Vec<String> {
+    Vec::new()
+}
+
+pub(crate) fn registry_binaries(_path: &str) -> Vec<(String, Vec<u8>)> {
+    Vec::new()
+}
+
 pub(crate) fn registry_key_exists(_path: &str) -> bool {
     false
 }

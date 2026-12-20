@@ -76,6 +76,7 @@ pub struct Settings {
     pub animations: bool,
     pub confirm_delete: bool,
     pub skip_recycle_bin: bool,
+    pub auto_update: bool,
     pub excluded: Vec<PathBuf>,
 }
 
@@ -90,6 +91,7 @@ impl Default for Settings {
             animations: true,
             confirm_delete: true,
             skip_recycle_bin: false,
+            auto_update: false,
             excluded: Vec::new(),
         }
     }
@@ -147,6 +149,9 @@ impl Settings {
                 ("skip_recycle_bin", v) => {
                     settings.skip_recycle_bin = flag(v).unwrap_or(settings.skip_recycle_bin)
                 }
+                ("auto_update", v) => {
+                    settings.auto_update = flag(v).unwrap_or(settings.auto_update)
+                }
                 ("exclude", v) if !v.is_empty() => {
                     let path = PathBuf::from(v);
                     if path.is_absolute() && !settings.excluded.contains(&path) {
@@ -171,7 +176,7 @@ impl Settings {
             .collect();
         excluded
             + &format!(
-                "appearance={}\nlarge_file_threshold={}\naccent={}\nglass={}\ntransparency={}\nanimations={}\nconfirm_delete={}\nskip_recycle_bin={}\n",
+                "appearance={}\nlarge_file_threshold={}\naccent={}\nglass={}\ntransparency={}\nanimations={}\nconfirm_delete={}\nskip_recycle_bin={}\nauto_update={}\n",
                 self.appearance.key(),
                 self.large_file_threshold,
                 self.accent.key(),
@@ -180,6 +185,7 @@ impl Settings {
                 on_off(self.animations),
                 on_off(self.confirm_delete),
                 on_off(self.skip_recycle_bin),
+                on_off(self.auto_update),
             )
     }
 
@@ -242,6 +248,7 @@ mod tests {
             animations: false,
             confirm_delete: true,
             skip_recycle_bin: true,
+            auto_update: true,
             excluded: vec![projects.into(), backup.into()],
         };
         assert_eq!(Settings::parse(&s.to_text()), s);

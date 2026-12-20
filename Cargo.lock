@@ -747,7 +747,10 @@ dependencies = [
 name = "cleaner-core"
 version = "0.1.0"
 dependencies = [
+ "objc2-foundation 0.3.2",
  "rayon",
+ "serde_json",
+ "sha2",
  "sysinfo 0.40.5",
  "tempfile",
  "trash",

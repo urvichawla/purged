@@ -14,6 +14,7 @@ use cleaner_core::duplicates::FileType;
 use super::{
     Menu, chip, dropdown, kind_badge, notice_banner, page_title, status_card, summary_card,
 };
+use crate::app::purge::Pile;
 use crate::app::{CleanerApp, LargeSort};
 use crate::components::{Button, Icon, IconButton, checkbox, glass, icon, spinner};
 use crate::theme::{Theme, font, space};
@@ -233,7 +234,7 @@ impl CleanerApp {
         };
         let detail = if picked.is_empty() {
             format!(
-                "{} in total · tick the ones to remove",
+                "{} in total · tick to remove",
                 format_bytes(files.iter().map(|f| f.bytes).sum())
             )
         } else {
@@ -271,19 +272,7 @@ impl CleanerApp {
                         cx.listener(move |this, _, _, cx| this.select_all_large(!all_picked, cx)),
                     ),
                 )
-                .child(
-                    Button::new(
-                        "large-trash",
-                        if busy {
-                            "Moving…"
-                        } else {
-                            crate::words::local("Move to Trash")
-                        },
-                    )
-                    .primary()
-                    .disabled(busy || picked.is_empty())
-                    .on_click(cx.listener(|this, _, _, cx| this.trash_large(cx))),
-                ),
+                .child(self.trash_button("large-trash", Pile::Large, picked.is_empty(), theme, cx)),
         );
 
         let rows = glass(theme).overflow_hidden().flex().flex_col().children(
@@ -297,7 +286,7 @@ impl CleanerApp {
                     .map(|d| format!(" · {}", format_ago(d)))
                     .unwrap_or_default();
                 let selector = format!("large-{}", file_name(&file.path));
-                div()
+                let row = div()
                     .debug_selector(move || selector)
                     .id(("large-file", i))
                     .flex()
@@ -354,7 +343,8 @@ impl CleanerApp {
                                 cx.reveal_path(&reveal);
                             }),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_large(&path, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_large(&path, cx)));
+                self.dissolving(row, &file.path, i, cx)
             }),
         );
 

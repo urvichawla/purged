@@ -16,6 +16,7 @@ use super::{
     Menu, Tone, chip, dropdown, kind_badge, notice_banner, page_title, status_card, status_pill,
     summary_card,
 };
+use crate::app::purge::Pile;
 use crate::app::{CleanerApp, DupeSort, Load};
 use crate::components::{Button, Icon, IconButton, checkbox, glass, icon, spinner, tip};
 use crate::theme::{Theme, font, space, weight};
@@ -121,19 +122,7 @@ impl CleanerApp {
                             this.find_duplicates(cx);
                         })),
                 )
-                .child(
-                    Button::new(
-                        "trash-dupes",
-                        if busy {
-                            "Moving…"
-                        } else {
-                            crate::words::local("Move to Trash")
-                        },
-                    )
-                    .primary()
-                    .disabled(busy || picked_count == 0)
-                    .on_click(cx.listener(|this, _, _, cx| this.trash_dupes(cx))),
-                ),
+                .child(self.trash_button("trash-dupes", Pile::Dupes, picked_count == 0, theme, cx)),
         );
 
         let count = |f: Option<FileType>| {
@@ -345,7 +334,7 @@ impl CleanerApp {
             let full = copy.path.display().to_string();
             let selector = format!("dupe-{}", copy.path.display());
             let is_oldest = oldest.as_deref() == Some(copy.path.as_path());
-            div()
+            let row = div()
                 .debug_selector(move || selector)
                 .id(("dupe-copy", id))
                 .flex()
@@ -450,7 +439,8 @@ impl CleanerApp {
                             cx.stop_propagation();
                             cx.reveal_path(&reveal);
                         }),
-                )
+                );
+            self.dissolving(row, &copy.path, id, cx)
         });
 
         glass(theme)

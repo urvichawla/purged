@@ -7,6 +7,7 @@ const WINDOWS: &[(&str, &str)] = &[
     ("Moving to Trash", "Moving to Recycle Bin"),
     ("Move to Trash", "Move to Recycle Bin"),
     ("Open Trash", "Open Recycle Bin"),
+    ("Empty Trash", "Empty Recycle Bin"),
     ("the Trash", "the Recycle Bin"),
     ("Show in Finder", "Show in File Explorer"),
     ("Scan Mac", "Scan PC"),

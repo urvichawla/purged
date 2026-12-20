@@ -86,6 +86,12 @@ impl CleanerApp {
         cx.notify();
     }
 
+    pub(crate) fn toggle_auto_update(&mut self, cx: &mut Context<Self>) {
+        self.settings.auto_update = !self.settings.auto_update;
+        self.save_settings();
+        cx.notify();
+    }
+
     pub(crate) fn toggle_login(&mut self, cx: &mut Context<Self>) {
         let on = !self.login_on;
         let done = self.demo
@@ -153,7 +159,9 @@ impl CleanerApp {
         let keep = move |p: &PathBuf| !settings.is_excluded(p);
         if let Some(groups) = self.junk.ready_mut() {
             for group in groups.iter_mut() {
-                group.entries.retain(|e| keep(&e.path));
+                group
+                    .entries
+                    .retain(|e| keep(&e.path) && e.extra.iter().all(&keep));
                 group.bytes = group.entries.iter().map(|e| e.bytes).sum();
             }
             groups.retain(|g| g.bytes > 0);

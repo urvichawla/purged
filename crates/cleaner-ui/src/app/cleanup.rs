@@ -159,6 +159,24 @@ impl CleanerApp {
             self.trash_explained(targets, detail, cx);
             return;
         }
+        if super::sheet::mixed_fate(&targets) {
+            let names = |permanent: bool| {
+                let mut kinds: Vec<&str> = targets
+                    .iter()
+                    .filter(|t| t.removal.is_permanent() == permanent)
+                    .map(|t| t.group)
+                    .collect();
+                kinds.dedup();
+                kinds.join(", ")
+            };
+            let detail = crate::words::local_string(format!(
+                "Moved to the Trash: {}. Deleted for good: {}.",
+                names(false),
+                names(true)
+            ));
+            self.trash_explained(targets, detail, cx);
+            return;
+        }
         let detail = match kinds.as_slice() {
             [] => String::new(),
             [one] => {
@@ -225,7 +243,9 @@ impl CleanerApp {
     pub(crate) fn refresh_reclaimable(&mut self) {
         let junk = self.junk.ready().map(|groups| {
             groups.iter().fold((0, 0), |(junk, caches), g| {
-                if g.kind.is_cache() {
+                if g.kind == JunkKind::OldProjects {
+                    (junk, caches)
+                } else if g.kind.is_cache() {
                     (junk, caches + g.bytes)
                 } else {
                     (junk + g.bytes, caches)

@@ -5,7 +5,7 @@ use gpui::{
 };
 
 use super::cleanup_complete::{
-    BADGE_ASPECT, BADGE_WIDTH, BUTTON_GAP, BUTTON_HEIGHT, COLUMN_GAP, LEFT_WIDTH, RIGHT_WIDTH,
+    ACTIONS_HEIGHT, BADGE_ASPECT, BADGE_WIDTH, BUTTON_GAP, COLUMN_GAP, LEFT_WIDTH, RIGHT_WIDTH,
 };
 use crate::app::CleanerApp;
 use crate::app::cleaning::Step;
@@ -114,7 +114,7 @@ impl CleanerApp {
                         format_count(cleaning.files(now))
                     )),
             )
-            .child(div().pt(z(BUTTON_GAP)).child(div().h(z(BUTTON_HEIGHT))));
+            .child(div().pt(z(BUTTON_GAP)).child(div().h(z(ACTIONS_HEIGHT))));
 
         let list = div()
             .w(z(RIGHT_WIDTH))
