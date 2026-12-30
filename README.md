@@ -45,7 +45,7 @@ Big files and duplicates don't go away with a stray click. You press and hold th
 
 Yes. Your files, their names and their sizes never leave your computer. There's no account, no analytics and no tracking.
 
-Purged goes online for one thing only: checking GitHub for a new version. It does that when you press the button, or at launch if you tick the box for it. The box is off by default, and nothing about your files is sent.
+Purged goes online for one thing only: checking GitHub for a new version. It does that when it opens, or when you press the button. You can turn off the check at launch in Settings, and nothing about your files is sent.
 
 ## Is it safe?
 

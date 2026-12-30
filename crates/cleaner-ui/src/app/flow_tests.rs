@@ -90,6 +90,14 @@ fn updates(home: &Path) -> Updates {
     )
 }
 
+fn no_launch_check(home: &Path) {
+    fs::write(
+        home.join("settings.txt"),
+        "confirm_delete=off\nauto_update=off\n",
+    )
+    .unwrap();
+}
+
 fn publish(home: &Path, version: &str) {
     let source = github(home);
     let name = format!("Purged{BUILD}");
@@ -1407,6 +1415,7 @@ fn menu_opens_settings_about_and_updates(cx: &mut TestAppContext) {
 #[gpui::test]
 fn checks_downloads_installs_and_restarts(cx: &mut TestAppContext) {
     let (_dir, home) = home();
+    no_launch_check(&home);
     publish(&home, "99.0.0");
     let (view, cx) = open(cx, &home, Screen::Settings);
     assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Idle)));
@@ -1435,6 +1444,7 @@ fn checks_downloads_installs_and_restarts(cx: &mut TestAppContext) {
 #[gpui::test]
 fn update_goes_to_downloads_when_it_cannot_be_replaced(cx: &mut TestAppContext) {
     let (_dir, home) = home();
+    no_launch_check(&home);
     publish(&home, "99.0.0");
     fs::create_dir_all(home.join("Downloads")).unwrap();
     let (view, cx) = open(cx, &home, Screen::Settings);
@@ -1451,34 +1461,35 @@ fn update_goes_to_downloads_when_it_cannot_be_replaced(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn launch_checks_only_when_the_box_is_ticked(cx: &mut TestAppContext) {
+fn launch_checks_unless_the_box_is_unticked(cx: &mut TestAppContext) {
     let (_dir, home) = home();
-    publish(&home, "99.0.0");
-    {
-        let (view, cx) = open(cx, &home, Screen::Settings);
-        assert!(no_sheet(&view, cx));
-        click(cx, "auto-update");
-        assert!(no_sheet(&view, cx));
-        assert!(Settings::load_from(&home.join("settings.txt")).auto_update);
-    }
-    {
-        let (view, cx) = open(cx, &home, Screen::Overview);
-        assert!(view.read_with(cx, |app, _| {
-            matches!(app.sheet, Some(Sheet::Update))
-                && matches!(app.updates.state, Updating::Found(_))
-        }));
-    }
     for version in ["0.0.1", "gone"] {
         publish(&home, version);
         let (view, cx) = open(cx, &home, Screen::Overview);
         assert!(no_sheet(&view, cx));
         assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Idle)));
     }
+    publish(&home, "99.0.0");
+    {
+        let (view, cx) = open(cx, &home, Screen::Settings);
+        assert!(view.read_with(cx, |app, _| {
+            matches!(app.sheet, Some(Sheet::Update))
+                && matches!(app.updates.state, Updating::Found(_))
+        }));
+        click(cx, "close-update");
+        assert!(no_sheet(&view, cx));
+        click(cx, "auto-update");
+        assert!(!Settings::load_from(&home.join("settings.txt")).auto_update);
+    }
+    let (view, cx) = open(cx, &home, Screen::Overview);
+    assert!(no_sheet(&view, cx));
+    assert!(view.read_with(cx, |app, _| matches!(app.updates.state, Updating::Idle)));
 }
 
 #[gpui::test]
 fn newest_version_says_so(cx: &mut TestAppContext) {
     let (_dir, home) = home();
+    no_launch_check(&home);
     publish(&home, env!("CARGO_PKG_VERSION"));
     let (view, cx) = open(cx, &home, Screen::Settings);
     click(cx, "check-updates");

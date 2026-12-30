@@ -91,7 +91,7 @@ impl Default for Settings {
             animations: true,
             confirm_delete: true,
             skip_recycle_bin: false,
-            auto_update: false,
+            auto_update: true,
             excluded: Vec::new(),
         }
     }
